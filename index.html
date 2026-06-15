@@ -1,63 +1,101 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>THIS WEB DOES NOT COMPLY</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WHAT WE ALREADY FOLLOW</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-<div id="loader">
-  <div id="ld-strip">
-    <img src="loadingpage_background_1.jpg" alt=""><img src="loadingpage_background_3.jpg" alt=""><img src="loadingpage_background_2.jpg" alt="">
-    <img src="loadingpage_background_1.jpg" alt=""><img src="loadingpage_background_3.jpg" alt=""><img src="loadingpage_background_2.jpg" alt="">
-    <img src="loadingpage_background_1.jpg" alt=""><img src="loadingpage_background_3.jpg" alt=""><img src="loadingpage_background_2.jpg" alt="">
+
+  <!-- FIXED OVERLAYS -->
+  <div id="scanner-flash" aria-hidden="true"></div>
+  <div id="scan-beam" aria-hidden="true">
+    <div id="scan-beam-line"></div>
+    <div id="scan-beam-glow"></div>
   </div>
-  <img id="ld-logo" src="This_Web_Does_Not_Comply_logo.png" alt="">
-  <div id="ld-pct">0%</div>
-</div>
+  <div id="scanner-h-beam" aria-hidden="true"></div>
 
-<header id="bar" class="hide">
-  <span class="bt">You enact everyday commands through:</span>
-  <span class="cw" data-c="Align">Align</span><span class="bc">,</span>
-  <span class="cw" data-c="Input">Input</span><span class="bc">,</span>
-  <span class="cw" data-c="Select">Select</span><span class="bc">,</span>
-  <span class="cw" data-c="Loop">Loop</span><span class="bc">,</span>
-  <span class="cw" data-c="Control">Control</span><span class="bc">,</span>
-  <span class="cw" data-c="Edge">Edge</span>
-  <span class="ba">&larr; Do not click the words.</span>
-</header>
+  <!-- HEADER (hidden until collection opens) -->
+  <header id="fixed-header" class="hidden">
+    <!-- LEFT: title only -->
+    <div id="header-left">WHAT WE ALREADY FOLLOW</div>
+    <!-- RIGHT: barcode above input, all right-aligned -->
+    <div id="header-center">
+      <img id="barcode-img" src="barcode.png" alt="barcode" />
+      <input type="text" id="search-input"
+             placeholder="ENTER THE CODE"
+             autocomplete="off" spellcheck="false"
+             inputmode="numeric" />
+      <span id="search-count"></span>
+    </div>
+  </header>
 
-<div id="sc" class="hide">
-  <div id="tall">
-    <div id="dyn"></div>
-    <section id="s-idx" class="idx-sec">
-      <img src="Whole_content_index.jpg" class="sec-bg" alt="">
-      <div class="idx-ctr">
-        <p class="idx-d">You enact everyday commands through:</p>
-        <div class="idx-g" id="idx-g"></div>
+  <div id="page-wrap">
+
+    <!-- 1. COLLECTION PAGE -->
+    <section id="section-collection">
+      <div id="main-archive">
+        <main id="archive-content">
+          <div id="archive-grid"></div>
+          <footer id="archive-footer"><span id="status-text">—</span></footer>
+        </main>
       </div>
     </section>
-    <section id="s-theme" class="theme-sec">
-      <img src="The_main_page.jpg" class="sec-bg" alt="">
+
+    <!-- 2. INSTRUCTION SCREEN (shown after printing video) -->
+    <section id="section-instruction">
+      <div id="instr-scan-bar">
+        <div id="instr-scan-core"></div>
+        <div id="instr-scan-glow-el"></div>
+      </div>
+      <div id="instr-content">
+        <p class="instr-line"><span class="instr-num">01</span> BROWSE THE PUBLICATION</p>
+        <p class="instr-line"><span class="instr-num">02</span> REVEAL THE ASSIGNED NUMBER</p>
+        <p class="instr-line"><span class="instr-num">03</span> TYPE THE NUMBER</p>
+        <p id="enter-archive-btn">IF YOU ARE FINISHED, CLICK ANYWHERE!</p>
+      </div>
     </section>
-    <section id="s-bottom" class="bottom-sec">
-      <img src="Main_bottom.jpg" class="sec-bg" alt="">
-      <img src="Main_bottom_error.jpg" class="sec-bg bottom-err" alt="">
+
+    <!-- 3. PRINTING VIDEO -->
+    <section id="section-printing">
+      <div id="print-scan-bar">
+        <div id="print-scan-core"></div>
+        <div id="print-scan-glow-el"></div>
+      </div>
+      <video id="printing-video" playsinline preload="auto">
+        <source src="printing_1.mp4" type="video/mp4" />
+      </video>
+      <div id="printing-lines"></div>
+      <button id="sound-toggle" aria-label="Toggle sound">SOUND</button>
     </section>
+
+    <!-- 4. LANDING PAGE (base layer) -->
+    <section id="section-landing">
+      <img id="landing-img" src="website_introduction_5.png" alt="WOULD YOU COMPLY?" />
+    </section>
+
+  </div><!-- /page-wrap -->
+
+  <!-- PDF download link -->
+  <a id="pdf-link" href="haha_you_just_complied.pdf" download="haha_you_just_complied.pdf"
+     style="display:none" aria-hidden="true"></a>
+
+  <!-- LANDING OVERLAYS: fixed over viewport -->
+  <div id="landing-lime-overlay" aria-hidden="true"></div>
+  <img id="zone-yes" src="landing_yes.jpg" alt="YES" role="button" tabindex="0" />
+  <img id="zone-no"  src="landing_no.jpg"  alt="NO"  role="button" tabindex="0" />
+
+  <!-- HELP button: fixed bottom-right -->
+  <div id="help-widget">
+    <div id="help-panel" hidden>
+      <span class="h-instr">01 BROWSE THE PUBLICATION</span>
+      <span class="h-instr">02 REVEAL THE ASSIGNED CODE</span>
+      <span class="h-instr">03 TYPE THE CODE</span>
+    </div>
+    <button id="help-btn" aria-label="Help">?</button>
   </div>
-</div>
 
-<div id="save-btns" class="hide">
-  <button id="btn-stop" class="sys-btn">STOP</button>
-</div>
-
-
-<div id="mag"><div id="mag-ring"></div></div>
-
-  </div>
-</div>
-
-<script src="script.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
