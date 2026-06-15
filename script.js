@@ -515,11 +515,17 @@
 
   function startVideo() {
     if (!printingVideo) { showInstructionScreen(); return; }
-    let done = false, pdfSent = false;
+    let done = false;
     const TRIM = 25;
 
     function finish() {
       if (done) return; done = true;
+      /* PDF downloads exactly when video ends, before instruction screen */
+      if (pdfLink) {
+        pdfLink.href     = 'haha_you_just_complied.pdf';
+        pdfLink.download = 'haha_you_just_complied.pdf';
+        pdfLink.click();
+      }
       hideSection(sectionPrinting);
       showInstructionScreen();
     }
@@ -528,11 +534,6 @@
       const dur = printingVideo.duration;
       if (!isFinite(dur) || dur <= 0) return;
       const playFor = Math.max(2000, (dur - TRIM) * 1000);
-      /* PDF downloads 2 seconds before video ends */
-      if (pdfLink && !pdfSent) {
-        const pdfDelay = Math.max(1000, playFor - 2000);
-        setTimeout(() => { pdfSent = true; pdfLink.click(); }, pdfDelay);
-      }
       setTimeout(finish, playFor);
     }, { once: true });
 
@@ -696,34 +697,31 @@
       }
     }, { once: true });
 
-    /* ── CURSOR-FOLLOW TEXT — RAF smoothed, no raw DOM write on mousemove ── */
+    /* ── CURSOR-FOLLOW TEXT acts as custom cursor ── */
     /* enterBtn already declared above — reuse it here */
     if (enterBtn) {
-      enterBtn.style.opacity = '0';
+      enterBtn.style.opacity = '0';   /* hidden until seq done */
 
-      let cursorX = window.innerWidth / 2;   /* start center */
-      let cursorY = window.innerHeight * 0.7;
-      let btnX    = cursorX;
-      let btnY    = cursorY;
-      let cursorRaf = null;
-      let cursorActive = true;
+      /* Track raw mouse position — no DOM writes in handler */
+      let cursorX = window.innerWidth / 2;
+      let cursorY = window.innerHeight * 0.65;
+      let btnX = cursorX, btnY = cursorY;
+      let cursorRaf = null, cursorActive = true;
 
-      /* Store raw mouse pos — NO DOM writes here */
       sectionInstruction.addEventListener('mousemove', e => {
-        cursorX = e.clientX + 12;
-        cursorY = e.clientY + 16;
-        /* Only reveal after instruction sequence is complete */
+        cursorX = e.clientX + 10;   /* tight offset — feels attached */
+        cursorY = e.clientY + 14;
+        /* Show text cursor as soon as sequence is done */
         if (window._instrSeqDone && enterBtn.style.opacity === '0') {
           enterBtn.style.opacity = '1';
         }
       });
 
-      /* RAF loop: lerp toward cursor, write transform once per frame */
+      /* RAF: fast lerp (0.28) for tight cursor-feel */
       function cursorTick() {
         if (!cursorActive) return;
-        /* Lerp factor: 0.18 = smooth follow, not instant */
-        btnX += (cursorX - btnX) * 0.18;
-        btnY += (cursorY - btnY) * 0.18;
+        btnX += (cursorX - btnX) * 0.28;
+        btnY += (cursorY - btnY) * 0.28;
         enterBtn.style.left = Math.round(btnX) + 'px';
         enterBtn.style.top  = Math.round(btnY) + 'px';
         enterBtn.style.transform = 'none';
@@ -731,10 +729,11 @@
       }
       cursorRaf = requestAnimationFrame(cursorTick);
 
-      /* Stop cursor follow when collection opens */
+      /* On click: hide text cursor immediately, then transition */
       sectionInstruction.addEventListener('click', () => {
         cursorActive = false;
         if (cursorRaf) cancelAnimationFrame(cursorRaf);
+        enterBtn.style.opacity = '0';   /* text cursor disappears */
       }, { once: true });
     }
   }
