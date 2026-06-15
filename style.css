@@ -122,7 +122,7 @@ body::-webkit-scrollbar { display: none; }
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"),
     repeating-linear-gradient(0deg, transparent 0px, transparent 3px, rgba(255,255,255,0.018) 3px, rgba(255,255,255,0.018) 4px);
   overflow: hidden;
-  cursor: pointer;
+  cursor: none;   /* system cursor hidden — text acts as cursor */
 }
 #instr-scan-bar {
   position: absolute; left: 0; right: 0; z-index: 5;
@@ -166,9 +166,10 @@ body::-webkit-scrollbar { display: none; }
   font-family: var(--font); font-size: 14px;   /* matches WHAT WE ALREADY FOLLOW */
   letter-spacing: 0.04em; color: var(--lime); white-space: nowrap;
   padding: 0; cursor: default; user-select: none;
-  z-index: 980; pointer-events: none;
+  z-index: 980; pointer-events: none;   /* clicks pass through to section */
   top: 50%; left: 50%; transform: none;
-  will-change: left, top; transition: opacity 0.8s ease;
+  will-change: left, top;
+  /* No opacity transition — JS controls visibility directly */
 }
 
 /* ═══ LAYER 60: PRINTING VIDEO ═══ */
