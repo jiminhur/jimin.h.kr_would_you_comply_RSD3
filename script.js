@@ -89,19 +89,26 @@
   }, { passive: false });
 
   /* ── FLOATING YES/NO DRIFT ── */
-  let BTN_SIZE  = Math.round(window.innerWidth * 0.06);
+  /* Cache viewport dimensions — NEVER read inside driftTick (causes layout) */
+  let driftW = window.innerWidth, driftH = window.innerHeight;
+  let BTN_SIZE = Math.round(driftW * 0.06);
   const MIN_GAP = 8;
   const drift = {
-    yes: { x: window.innerWidth * 0.72, y: window.innerHeight * 0.25, vx: 0.55, vy: 0.38 },
-    no:  { x: window.innerWidth * 0.76, y: window.innerHeight * 0.42, vx:-0.42, vy: 0.50 },
+    yes: { x: driftW * 0.72, y: driftH * 0.25, vx: 0.70, vy: 0.48 },  /* ~27% faster */
+    no:  { x: driftW * 0.76, y: driftH * 0.42, vx:-0.54, vy: 0.64 },
   };
   let driftActive = false, driftRaf = null;
 
+  /* Update cached values only on resize — not every frame */
+  window.addEventListener('resize', () => {
+    driftW = window.innerWidth; driftH = window.innerHeight;
+    BTN_SIZE = Math.round(driftW * 0.06);
+  }, { passive: true });
+
   function driftTick() {
     if (!driftActive) return;
-    BTN_SIZE = Math.round(window.innerWidth * 0.06);
-    const W = window.innerWidth, H = window.innerHeight;
-    const maxX = W - BTN_SIZE, maxY = H - BTN_SIZE;
+    /* All reads from cached variables — zero layout reads inside tick */
+    const maxX = driftW - BTN_SIZE, maxY = driftH - BTN_SIZE;
     drift.yes.x += drift.yes.vx; drift.yes.y += drift.yes.vy;
     drift.no.x  += drift.no.vx;  drift.no.y  += drift.no.vy;
     ['yes','no'].forEach(k => {
@@ -122,6 +129,7 @@
       drift.yes.vx = nx * Math.abs(drift.yes.vx); drift.yes.vy = ny * Math.abs(drift.yes.vy);
       drift.no.vx  = -nx * Math.abs(drift.no.vx);  drift.no.vy  = -ny * Math.abs(drift.no.vy);
     }
+    /* Write positions — elements are on GPU layers (will-change: left, top) */
     if (zoneYesEl) { zoneYesEl.style.left = drift.yes.x+'px'; zoneYesEl.style.top = drift.yes.y+'px'; }
     if (zoneNoEl)  { zoneNoEl.style.left  = drift.no.x +'px'; zoneNoEl.style.top  = drift.no.y +'px'; }
     driftRaf = requestAnimationFrame(driftTick);
@@ -219,9 +227,13 @@
     let tileIndex = 0, sIdx = 0;
 
     function isAdj(col, row, n, srcIdx) {
-      for (let dc = -1; dc <= n; dc++) for (let dr = -1; dr <= n; dr++) {
-        if (dc >= 0 && dc < n && dr >= 0 && dr < n) continue;
-        if (grid[`${row+dr},${col+dc}`] === srcIdx) return true;
+      /* Check 3 cells outside the tile — prevents same image clustering */
+      const R = 3;
+      for (let dc = -R; dc <= n + R - 1; dc++) {
+        for (let dr = -R; dr <= n + R - 1; dr++) {
+          if (dc >= 0 && dc < n && dr >= 0 && dr < n) continue;
+          if (grid[`${row+dr},${col+dc}`] === srcIdx) return true;
+        }
       }
       return false;
     }
@@ -283,7 +295,19 @@
       const el = document.createElement('div');
       const sz = px(p.n);
       el.style.cssText = `position:absolute;left:${pos(p.col)}px;top:${pos(p.row)}px;width:${sz}px;height:${sz}px;`;
-      if (p.spacer) { el.className = 'grid-spacer'; archiveGrid.appendChild(el); return; }
+      if (p.spacer) {
+        /* Fill gap with an image instead of leaving blank */
+        el.className = 'grid-item';
+        el.dataset.tid = 'gap-' + p.col + '-' + p.row;
+        el.dataset.src = (p.col * 7 + p.row * 3) % SRC_COUNT;
+        el.style.transform = 'none';
+        const gapImg = document.createElement('div');
+        gapImg.className = 'grid-img';
+        gapImg.style.backgroundImage = `url('${srcFile(el.dataset.src)}')`;
+        el.appendChild(gapImg);
+        archiveGrid.appendChild(el);
+        return;
+      }
 
       el.className = 'grid-item';
       el.dataset.tid = p.tileId; el.dataset.src = p.srcIdx;
@@ -355,7 +379,7 @@
     const hL = document.getElementById('header-left');
     const hLRight = hL ? hL.getBoundingClientRect().right : 0;
     const hCWidth  = hC.offsetWidth;
-    const ml = targetRight - hCWidth - hLRight;
+    const ml = targetRight - hCWidth - hLRight - 8;  /* -8px: pull slightly left */
     hC.style.marginLeft = Math.max(0, ml) + 'px';
   }
 
@@ -441,43 +465,58 @@
   /* ── LANDING / COMPLIANCE SEQUENCE ── */
   let locked = false;
 
-  /* YES = PRINT, NO = DON'T PRINT */
+  /* ── LANDING SELECTION FLOW ── */
+  /* YES → double flash → scroll up → printing video → PDF → instruction → collection
+     NO  → double flash → scroll up → collection directly (no video, no PDF)        */
   function runCompliance(c) {
     if (locked) return;
     locked = true;
 
+    /* Button scan capture animation */
     const clickedEl = c === 'yes' ? zoneYesEl : zoneNoEl;
     if (clickedEl) {
       clickedEl.classList.add('scanning');
       clickedEl.addEventListener('animationend', () => clickedEl.classList.remove('scanning'), { once: true });
     }
 
+    /* Lime overlay surge */
     if (limeOverlay) {
       limeOverlay.classList.remove('hover-active');
-      limeOverlay.style.background = 'rgba(187,255,0,0.15)';
-      setTimeout(() => { if (limeOverlay) limeOverlay.style.background = ''; }, 400);
+      limeOverlay.style.background = 'rgba(187,255,0,0.28)';
     }
-    /* No full-screen flash on click — button handles its own scan animation */
 
+    /* Scanner flash 1 — white capture burst */
+    if (scannerFlash) {
+      scannerFlash.classList.add('active');
+      setTimeout(() => scannerFlash.classList.remove('active'), 550);
+    }
+
+    /* Scanner flash 2 — 320ms later, confirms capture */
     setTimeout(() => {
-      hideLandingButtons();
-      unlockLandingScroll();
-
-      if (c === 'yes') {
-        /* PRINT flow: show video → instruction screen → collection */
-        showSection(sectionPrinting, true);
-        startVideo();
-      } else {
-        /* DON'T PRINT: go directly to collection, no video, no PDF */
-        openCollection(false);
+      if (scannerFlash) {
+        scannerFlash.classList.add('active');
+        setTimeout(() => scannerFlash.classList.remove('active'), 550);
       }
-    }, 380);
+      /* During second flash peak: hide landing, branch directly — no scroll animation */
+      setTimeout(() => {
+        hideLandingButtons();
+        unlockLandingScroll();
+        if (limeOverlay) limeOverlay.style.background = '';
+
+        if (c === 'yes') {
+          showSection(sectionPrinting, true);
+          startVideo();
+        } else {
+          openCollection(false);
+        }
+      }, 180);
+    }, 320);
   }
 
   function startVideo() {
     if (!printingVideo) { showInstructionScreen(); return; }
     let done = false, pdfSent = false;
-    const TRIM = 25;   /* 5 more seconds cut from end */
+    const TRIM = 25;
 
     function finish() {
       if (done) return; done = true;
@@ -485,15 +524,15 @@
       showInstructionScreen();
     }
 
-    /* PDF downloads 6 seconds after video starts */
-    if (pdfLink && !pdfSent) {
-      setTimeout(() => { pdfSent = true; pdfLink.click(); }, 11000);
-    }
-
     printingVideo.addEventListener('loadedmetadata', () => {
       const dur = printingVideo.duration;
       if (!isFinite(dur) || dur <= 0) return;
       const playFor = Math.max(2000, (dur - TRIM) * 1000);
+      /* PDF downloads 2 seconds before video ends */
+      if (pdfLink && !pdfSent) {
+        const pdfDelay = Math.max(1000, playFor - 2000);
+        setTimeout(() => { pdfSent = true; pdfLink.click(); }, pdfDelay);
+      }
       setTimeout(finish, playFor);
     }, { once: true });
 
@@ -501,20 +540,17 @@
     printingVideo.addEventListener('ended', () => { clearTimeout(fb); finish(); }, { once: true });
     printingVideo.addEventListener('error', () => { clearTimeout(fb); finish(); }, { once: true });
 
-    /* Try to play with sound. Browser may block unmuted autoplay.
-       If blocked: mute, play silently, show SOUND ON button for user to click. */
+    /* Try unmuted; fall back to muted if browser blocks */
     printingVideo.muted = false;
     const p = printingVideo.play();
     if (p) {
       p.catch(() => {
-        /* Autoplay blocked — fall back to muted, let user click SOUND ON */
         printingVideo.muted = true;
         printingVideo.play().catch(() => {});
       });
     }
 
     if (soundToggle) {
-      /* Update label to reflect actual state after autoplay attempt */
       setTimeout(() => {
         soundToggle.textContent = printingVideo.muted ? 'SOUND ON' : 'SOUND OFF';
         soundToggle.classList.toggle('active', !printingVideo.muted);
@@ -529,6 +565,7 @@
 
   function showInstructionScreen() {
     showSection(sectionInstruction, true);
+    window._instrSeqDone = false;   /* reset for each visit */
 
     /* Entry flash — soft, delayed */
     if (scannerFlash) {
@@ -537,6 +574,33 @@
         setTimeout(() => scannerFlash.classList.remove('active-soft'), 1400);
       }, 200);
     }
+
+    /* ── SEQUENTIAL LINE ACTIVATION ── */
+    const instrLines = Array.from(sectionInstruction.querySelectorAll('.instr-line'));
+    const enterBtn   = document.getElementById('enter-archive-btn');
+    const STEP_DELAY = 900;   /* 900ms between each line activating */
+
+    instrLines.forEach((line, i) => {
+      setTimeout(() => {
+        /* Line activates: brief lime flash on the line itself, no full-screen flash */
+        line.classList.add('lit-flash');   /* bright lime burst */
+        setTimeout(() => {
+          line.classList.remove('lit-flash');
+          line.classList.add('lit');        /* settle to stable lime */
+        }, 280);
+      }, 600 + i * STEP_DELAY);
+    });
+
+    /* After ALL lines lit: reveal cursor-follow text */
+    const seqDone = 600 + instrLines.length * STEP_DELAY + 400;
+    setTimeout(() => {
+      if (enterBtn) {
+        enterBtn.style.pointerEvents = 'none';   /* still passes clicks to section */
+        enterBtn.style.opacity = '0';            /* RAF will reveal it on first mousemove */
+      }
+      /* Cursor-follow is activated in the RAF block below — just unlock it */
+      window._instrSeqDone = true;
+    }, seqDone);
 
     /* ── INSTRUCTION SCANNER — RAF driven, no layout thrash ── */
     const instrScanBar = document.getElementById('instr-scan-bar');
@@ -586,16 +650,54 @@
 
     if (instrScanBar) instrRaf = requestAnimationFrame(instrTick);
 
-    /* Stop scanner when collection opens */
+    /* CLICK ANYWHERE: final scan capture → then enter collection */
     sectionInstruction.addEventListener('click', () => {
+      /* Stop instruction scanner */
       instrScanActive = false;
       if (instrRaf) cancelAnimationFrame(instrRaf);
-      hideSection(sectionInstruction);
-      openCollection(true);
+
+      /* Final rapid upward sweep + strong flash */
+      if (instrScanBar) {
+        /* Jump beam to bottom, sweep up fast */
+        let finalOffset = 0;
+        instrScanBar.style.top = instrH + 'px';
+        const FINAL_SPEED = 380;  /* fast final sweep */
+        let finalLastT = null;
+        let finalRaf = null;
+        let flashDone = false;
+
+        function finalTick(ts) {
+          if (finalLastT === null) finalLastT = ts;
+          const dt = Math.min((ts - finalLastT) / 1000, 0.05);
+          finalLastT = ts;
+          finalOffset += FINAL_SPEED * dt;
+          instrScanBar.style.top = Math.max(0, instrH - finalOffset) + 'px';
+
+          if (finalOffset >= instrH && !flashDone) {
+            flashDone = true;
+            /* Strong capture flash */
+            if (scannerFlash) {
+              scannerFlash.classList.add('active');
+              setTimeout(() => scannerFlash.classList.remove('active'), 700);
+            }
+            /* Enter collection after flash peak */
+            setTimeout(() => {
+              hideSection(sectionInstruction);
+              openCollection(true);
+            }, 280);
+            return;
+          }
+          if (!flashDone) finalRaf = requestAnimationFrame(finalTick);
+        }
+        finalRaf = requestAnimationFrame(finalTick);
+      } else {
+        hideSection(sectionInstruction);
+        openCollection(true);
+      }
     }, { once: true });
 
     /* ── CURSOR-FOLLOW TEXT — RAF smoothed, no raw DOM write on mousemove ── */
-    const enterBtn = document.getElementById('enter-archive-btn');
+    /* enterBtn already declared above — reuse it here */
     if (enterBtn) {
       enterBtn.style.opacity = '0';
 
@@ -610,7 +712,10 @@
       sectionInstruction.addEventListener('mousemove', e => {
         cursorX = e.clientX + 12;
         cursorY = e.clientY + 16;
-        if (enterBtn.style.opacity === '0') enterBtn.style.opacity = '1';
+        /* Only reveal after instruction sequence is complete */
+        if (window._instrSeqDone && enterBtn.style.opacity === '0') {
+          enterBtn.style.opacity = '1';
+        }
       });
 
       /* RAF loop: lerp toward cursor, write transform once per frame */
@@ -720,23 +825,28 @@
   }
 
   function applyMatch(srcTarget) {
-    searchedSrcs.add(srcTarget - 1);  /* store 0-based for buildGrid restoration */
+    searchedSrcs.add(srcTarget - 1);
     persistentSearchSrc = srcTarget;
     const matches = Array.from(archiveGrid.querySelectorAll('.grid-item'))
       .filter(el => parseInt(el.dataset.src, 10) === srcTarget - 1);
-    if (!matches.length) { return; }  /* silent on no match */
+    if (!matches.length) { return; }
+    /* Find the largest tile (by offsetWidth) for primary reveal */
+    let primaryTile = matches[0];
+    for (const el of matches) {
+      if (el.offsetWidth > primaryTile.offsetWidth) primaryTile = el;
+    }
     matches.forEach(el => {
       el.classList.add('search-match');
       searchMatchEls.push(el);
       el.dataset.searched = '1';
     });
-    if (archiveContent && matches[0]) {
-      const matchRect = matches[0].getBoundingClientRect();
+    /* Scroll to the LARGEST matching tile */
+    if (archiveContent && primaryTile) {
+      const matchRect = primaryTile.getBoundingClientRect();
       const cRect = archiveContent.getBoundingClientRect();
-      const target = archiveContent.scrollTop + (matchRect.top - cRect.top) - (cRect.height/2) + (matches[0].offsetHeight/2);
+      const target = archiveContent.scrollTop + (matchRect.top - cRect.top) - (cRect.height/2) + (primaryTile.offsetHeight/2);
       archiveContent.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
     }
-    /* searchCount hidden via CSS */
   }
 
   /* Auto-uppercase input as user types */
