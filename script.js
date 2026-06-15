@@ -1,1213 +1,759 @@
-/* ═══════════════════════════════════════════════════════════════════
-   THIS WEB DOES NOT COMPLY — v20 (micro-refinement pass)
-   Surgical only. Video pipeline / paths / autoplay untouched.
+/* ═══════════════════════════════════════════════════
+   WHAT WE ALREADY FOLLOW — script.js
+   ═══════════════════════════════════════════════════ */
+(function () {
+  'use strict';
 
-   CHANGES vs v19:
-   ───────────────
+  /* ── DOM REFS ── */
+  const printingVideo      = document.getElementById('printing-video');
+  const sectionPrinting    = document.getElementById('section-printing');
+  const sectionCollection  = document.getElementById('section-collection');
+  const sectionInstruction = document.getElementById('section-instruction');
+  const fixedHeader        = document.getElementById('fixed-header');
+  const searchInput        = document.getElementById('search-input');
+  const searchCount        = document.getElementById('search-count');
+  const archiveGrid        = document.getElementById('archive-grid');
+  const archiveContent     = document.getElementById('archive-content');
+  const scanBeam           = document.getElementById('scan-beam');
+  const scannerHBeam       = document.getElementById('scanner-h-beam');
+  const scannerFlash       = document.getElementById('scanner-flash');
+  const soundToggle        = document.getElementById('sound-toggle');
+  const scanBeamLine       = document.getElementById('scan-beam-line');
+  const scanBeamGlow       = document.getElementById('scan-beam-glow');
+  const statusText         = document.getElementById('status-text');
+  const pdfLink            = document.getElementById('pdf-link');
+  const btnComplyOn        = document.getElementById('btn-comply-on');
+  const btnComplyOff       = document.getElementById('btn-comply-off');
+  const headerInsert       = document.getElementById('header-insert');
+  const enterArchiveBtn    = document.getElementById('enter-archive-btn');
+  const zoneYesEl          = document.getElementById('zone-yes');
+  const zoneNoEl           = document.getElementById('zone-no');
+  const limeOverlay        = document.getElementById('landing-lime-overlay');
 
-   • CONTROL — open interaction range:
-     - Drag now tracks via document-level pointermove while a CONTROL
-       drag is active, so the cursor can leave the canvas and the
-       drag still continues. This removes the perceived boundary.
-     - Each trace is built with larger footprint (8px box-height
-       multiplier and wider unifiedW padding) so the user sees
-       generous spatial output for every gesture.
-     - No rendering clip — traces fill the full canvas; the video
-       row sits on top via z-index and naturally covers any overlap.
+  /* ── HELPERS ── */
+  const show  = el => el && el.classList.remove('hidden');
+  const hide  = el => el && el.classList.add('hidden');
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const rnd   = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
 
-   • LOOP — elastic settling:
-     - New state: loopEnergy (0→1), loopRest (alignment phase 0→1).
-     - When idle: loopEnergy decays toward 0, streams pull toward
-       horizontal alignment (low amplitude, no wave). Just barely
-       breathing.
-     - When dragging: drag injects energy (capped at 1), streams
-       gain amplitude + phase advance. Initial wobble is springy.
-     - On release: damped exponential settle. The streams keep
-       wobbling briefly, then quiet down.
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = rnd(0, i); [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
 
-   • TOP NAV active state — IntersectionObserver:
-     - One observer watches all six category sections.
-     - Whichever section has the largest intersection ratio
-       becomes 'active' on its matching .cw button.
-     - Works equally for manual scroll, snap, click navigation.
-═══════════════════════════════════════════════════════════════════ */
+  /* ── SECTION SHOW/HIDE ── */
+  function showSection(el, useFlexDisplay) {
+    if (!el) return;
+    el.style.position = 'fixed';
+    el.style.inset    = '0';
+    el.style.display  = useFlexDisplay ? 'flex' : 'block';
+  }
+  function hideSection(el) {
+    if (!el) return;
+    el.style.display = 'none';
+  }
 
-const D={
-  Align:[
-    {n:1,text:"KEEP RIGHT"},
-    {n:2,text:"DO NOT CROSS THE LINE"},
-    {n:3,text:"POSITION YOUR FACE WITHIN THE FRAME"}
-  ],
-  Input:[
-    {n:4,text:"SWIPE TO UNLOCK"},
-    {n:5,text:"ACCEPT ALL COOKIES"},
-    {n:6,text:"PUSH/PULL"}
-  ],
-  Select:[
-    {n:7,text:"SELECT ALL IMAGES"},
-    {n:8,text:"PLACE YOUR ITEMS IN THE TRAY"},
-    {n:9,text:"SELECT THE CORRECT ANSWER"}
-  ],
-  Loop:[
-    {n:10,text:"Processing"},
-    {n:11,text:"Press the Button once"},
-    {n:12,text:"Try Again"}
-  ],
-  Control:[
-    {n:13,text:"Saving"},
-    {n:14,text:"Recording in progress"},
-    {n:15,text:"Network unstable"}
-  ],
-  Edge:[
-    {n:16,text:"Do the work"},
-    {n:17,text:"typing continue"},
-    {n:18,text:"overturn everything"}
-  ]
-};
-const cats=['Align','Input','Select','Loop','Control','Edge'];
+  /* ── SCROLL TO BOTTOM ── */
+  function scrollToBottom() {
+    const t = document.body.scrollHeight;
+    window.scrollTo({ top: t, behavior: 'instant' });
+    document.documentElement.scrollTop = t;
+    document.body.scrollTop = t;
+  }
+  scrollToBottom();
+  document.addEventListener('DOMContentLoaded', scrollToBottom);
+  window.addEventListener('load', () => {
+    scrollToBottom();
+    setTimeout(scrollToBottom, 100);
+    setTimeout(scrollToBottom, 300);
+    setTimeout(startDrift, 600);
+    setTimeout(updateHeaderCenter, 400);
+  });
 
-const LIME_BG='rgba(223,255,0,1)';
-const PINK_BG='rgba(255,204,216,1)';
-const GRAY_BG='rgba(210,210,208,1)';
-const CMD_BG=[LIME_BG,PINK_BG,GRAY_BG];
-const BG_ALPHA=0.028;
-const FM=s=>`500 ${s}px 'Monument','Helvetica Neue',Arial,sans-serif`;
-const CMD_FS=13;const CMD_PX=6;const CMD_PY=4;
+  /* ── LANDING SCROLL LOCK ── */
+  let landingScrollLocked = true;
+  function unlockLandingScroll() { landingScrollLocked = false; }
 
-const CURSOR_LIME='rgba(223,255,0,.95)';
-const CURSOR_PINK='rgba(255,204,216,.95)';
+  window.addEventListener('wheel', e => {
+    if (landingScrollLocked) { e.preventDefault(); e.stopPropagation(); }
+  }, { passive: false });
+  window.addEventListener('keydown', e => {
+    if (landingScrollLocked && ['ArrowUp','ArrowDown','PageUp','PageDown','Space',' '].includes(e.key))
+      e.preventDefault();
+  });
+  window.addEventListener('touchmove', e => {
+    if (landingScrollLocked) e.preventDefault();
+  }, { passive: false });
 
-const VIDEO_ROW_FRAC=(31.5/100)*(9/16);
-function videoRowHeight(){return window.innerWidth*VIDEO_ROW_FRAC}
-function safeStageBottom(cvH){
-  const vh=videoRowHeight();
-  return Math.max(40, cvH - vh - 6);
-}
-
-const VIDEO_LEFT_BOUND_FRAC = 0.054;
-const VIDEO_RIGHT_BOUND_FRAC = 1 - 0.054;
-
-const UNIFIED_CMD_X_FRAC = 0.10;
-const UNIFIED_CMD_ROWS = [0.10, 0.23, 0.36];
-
-const $=id=>document.getElementById(id);
-let T=0,FC=0,MX=-1,MY=-1,magX=-200,magY=-200;
-const FROZEN=false;
-
-/* ALIGN */
-const alignBlocks=[];
-let alignDrag=null;
-const alignStamps=[];
-
-/* INPUT */
-const inputStamps=[];
-let inputCount=0;
-
-/* SELECT */
-let selectAnchors=[];
-const selectConns=[];
-
-/* LOOP — elastic-settling state */
-let loopScale=1.0;
-let loopDrag=null;       /* drag state pointer */
-let loopEnergy=0;        /* 0=at rest, 1=fully agitated */
-let loopPhase=0;         /* wave phase advances by loopEnergy each frame */
-
-/* CONTROL */
-const controlTraces=[];
-let controlDragging=false,controlLastPt=null;
-let controlInteracted=false;
-let controlCanvasRect=null; /* cached rect for doc-level pointermove */
-
-/* EDGE */
-const edgeParts=[];
-let edgeInit=false;
-let lastVis=0;
-
-/* ─── Loading ───────────────────────────────────────────────────── */
-document.addEventListener('DOMContentLoaded',()=>{
-  const strip=$('ld-strip'),logo=$('ld-logo'),pct=$('ld-pct'),ldr=$('loader');
-  new Image().src='The_first_image_of_the_website_zoom_in.jpg';
-  setTimeout(()=>{if(logo)logo.classList.add('vis')},400);
-  let sl=0;
-  const go=()=>{
-    if(++sl>=9){logo.classList.remove('vis');pct.textContent='60%';setTimeout(zoom,300);return}
-    pct.textContent=Math.floor(sl/9*60)+'%';
-    strip.classList.add('el');strip.style.transform=`translateX(-${sl*100}vw)`;
-    setTimeout(()=>strip.classList.remove('el'),700);setTimeout(go,1100);
+  /* ── FLOATING YES/NO DRIFT ── */
+  let BTN_SIZE  = Math.round(window.innerWidth * 0.06);
+  const MIN_GAP = 8;
+  const drift = {
+    yes: { x: window.innerWidth * 0.72, y: window.innerHeight * 0.25, vx: 0.55, vy: 0.38 },
+    no:  { x: window.innerWidth * 0.76, y: window.innerHeight * 0.42, vx:-0.42, vy: 0.50 },
   };
-  setTimeout(go,900);
-  function zoom(){
-    strip.style.transition='opacity .5s';strip.style.opacity='0';
-    const zi=document.createElement('img');zi.src='The_first_image_of_the_website_zoom_in.jpg';
-    zi.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;transform:scale(1);transition:transform 3s cubic-bezier(.25,.1,.25,1);transform-origin:50% 58%';
-    ldr.appendChild(zi);
-    let zp=60;const ziv=setInterval(()=>{zp+=1.5;if(zp>100)zp=100;pct.textContent=zp+'%';if(zp>=100)clearInterval(ziv)},100);
-    zi.onload=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{zi.style.transform='scale(4)'}));
-    setTimeout(()=>{ldr.style.transition='opacity .7s';ldr.style.opacity='0';setTimeout(()=>{ldr.style.display='none';startWebsite()},800)},3500);
+  let driftActive = false, driftRaf = null;
+
+  function driftTick() {
+    if (!driftActive) return;
+    BTN_SIZE = Math.round(window.innerWidth * 0.06);
+    const W = window.innerWidth, H = window.innerHeight;
+    const maxX = W - BTN_SIZE, maxY = H - BTN_SIZE;
+    drift.yes.x += drift.yes.vx; drift.yes.y += drift.yes.vy;
+    drift.no.x  += drift.no.vx;  drift.no.y  += drift.no.vy;
+    ['yes','no'].forEach(k => {
+      const d = drift[k];
+      if (d.x <= 0)    { d.x = 0;    d.vx =  Math.abs(d.vx); }
+      if (d.x >= maxX) { d.x = maxX; d.vx = -Math.abs(d.vx); }
+      if (d.y <= 0)    { d.y = 0;    d.vy =  Math.abs(d.vy); }
+      if (d.y >= maxY) { d.y = maxY; d.vy = -Math.abs(d.vy); }
+    });
+    const dx = drift.yes.x - drift.no.x, dy = drift.yes.y - drift.no.y;
+    const dist = Math.sqrt(dx*dx + dy*dy), minDist = BTN_SIZE + MIN_GAP;
+    if (dist < minDist && dist > 0) {
+      const nx = dx/dist, ny = dy/dist, push = (minDist - dist) * 0.5;
+      drift.yes.x = clamp(drift.yes.x + nx*push, 0, maxX);
+      drift.yes.y = clamp(drift.yes.y + ny*push, 0, maxY);
+      drift.no.x  = clamp(drift.no.x  - nx*push, 0, maxX);
+      drift.no.y  = clamp(drift.no.y  - ny*push, 0, maxY);
+      drift.yes.vx = nx * Math.abs(drift.yes.vx); drift.yes.vy = ny * Math.abs(drift.yes.vy);
+      drift.no.vx  = -nx * Math.abs(drift.no.vx);  drift.no.vy  = -ny * Math.abs(drift.no.vy);
+    }
+    if (zoneYesEl) { zoneYesEl.style.left = drift.yes.x+'px'; zoneYesEl.style.top = drift.yes.y+'px'; }
+    if (zoneNoEl)  { zoneNoEl.style.left  = drift.no.x +'px'; zoneNoEl.style.top  = drift.no.y +'px'; }
+    driftRaf = requestAnimationFrame(driftTick);
   }
-});
 
-function lockStartPosition(){
-  const sc = $('sc');
-  const target = $('s-theme');
-  if(!sc || !target) return false;
-  sc.classList.add('no-snap');
-  const y = target.offsetTop;
-  if(y < 1) return false;
-  sc.scrollTop = y;
-  requestAnimationFrame(()=>{
-    requestAnimationFrame(()=>{
-      sc.classList.remove('no-snap');
-    });
-  });
-  return true;
-}
+  function startDrift() {
+    if (driftActive) return;
+    driftActive = true;
+    if (zoneYesEl) zoneYesEl.classList.add('landing-visible');
+    if (zoneNoEl)  zoneNoEl.classList.add('landing-visible');
+    driftTick();
+  }
+  function stopDrift() {
+    driftActive = false;
+    if (driftRaf) cancelAnimationFrame(driftRaf);
+  }
+  function hideLandingButtons() {
+    stopDrift();
+    if (zoneYesEl)   zoneYesEl.style.display   = 'none';
+    if (zoneNoEl)    zoneNoEl.style.display    = 'none';
+    if (limeOverlay) limeOverlay.style.display  = 'none';
+  }
 
-function startWebsite(){
-  $('bar')?.classList.remove('hide');
-  $('sc')?.classList.remove('hide');
-  buildIndex();buildSections();
-
-  requestAnimationFrame(()=>{
-    if(!lockStartPosition()){
-      requestAnimationFrame(()=>{
-        if(!lockStartPosition()){
-          setTimeout(lockStartPosition, 50);
-        }
-      });
-    }
+  [zoneYesEl, zoneNoEl].forEach(el => {
+    if (!el) return;
+    el.addEventListener('mouseenter', () => limeOverlay && limeOverlay.classList.add('hover-active'));
+    el.addEventListener('mouseleave', () => limeOverlay && limeOverlay.classList.remove('hover-active'));
   });
 
-  const sc=$('sc');
-  if(sc)sc.addEventListener('scroll',()=>{
-    const cvi=$('worm-Input');
-    const inputHint=$('input-hint-bar');
-    if(cvi&&inputHint){
-      const r=cvi.getBoundingClientRect();
-      inputHint.style.display=(r.bottom>0&&r.top<window.innerHeight)?'block':'none';
-    }
-    const cvc=$('worm-Control');
-    const ctlHint=$('control-hint-bar');
-    if(cvc&&ctlHint){
-      const r=cvc.getBoundingClientRect();
-      ctlHint.style.display=(r.bottom>0&&r.top<window.innerHeight)?'block':'none';
-    }
-  });
-
-  document.querySelectorAll('.cw').forEach(w=>w.addEventListener('click',()=>{
-    $('s-cat-'+w.dataset.c)?.scrollIntoView({behavior:'smooth'});
-  }));
-  document.addEventListener('mousemove',e=>{MX=e.clientX;MY=e.clientY});
-
-  /* KEYBOARD — INPUT */
-  document.addEventListener('keydown',e=>{
-    const cv=$('worm-Input');if(!cv)return;
-    const r=cv.getBoundingClientRect();
-    if(r.bottom<0||r.top>window.innerHeight)return;
-    if(e.ctrlKey||e.metaKey||e.key.length!==1)return;
-    e.preventDefault();
-    const W=cv.offsetWidth,H=cv.offsetHeight;
-    const ch=e.key.toUpperCase();
-    const numKey=parseInt(e.key);
-    let cmdIdx=inputCount%D.Input.length;
-    if(numKey>=4&&numKey<=6)cmdIdx=numKey-4;
-    const cmd=D.Input[cmdIdx];
-    const pat=inputCount%5;
-    buildInputPattern(ch,cmd,pat,W,H,inputCount);
-    inputCount++;
-  });
-
-  wireEvents();
-  setupNavObserver();      /* NEW — IntersectionObserver for top nav */
-  requestAnimationFrame(loop);
-}
-
-/* ─── TOP NAV ACTIVE-STATE OBSERVER ───────────────────────────────
-   Watches each .s-cat section. Whichever is most-visible at any
-   moment becomes the 'active' button in the top nav. Works for
-   smooth scroll, snap, and direct clicks alike. */
-function setupNavObserver(){
-  const sc = $('sc');
-  if(!sc) return;
-  const sections = cats
-    .map(c => ({ c, el: $('s-cat-'+c) }))
-    .filter(x => x.el);
-  if(!sections.length) return;
-
-  /* Track visibility ratios; pick the max each tick. */
-  const ratios = new Map();
-  sections.forEach(s => ratios.set(s.c, 0));
-
-  const update = () => {
-    let topC = null, topRatio = 0;
-    ratios.forEach((r, c) => {
-      if(r > topRatio){ topRatio = r; topC = c; }
-    });
-    /* Apply only if a section is genuinely visible.
-       When the user is on the loading splash / index / theme / bottom
-       sections, no .cw should be active. */
-    document.querySelectorAll('.cw').forEach(w => {
-      w.classList.toggle('active', topC && w.dataset.c === topC);
-    });
-  };
-
-  const observer = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      /* dataset is on the section id — extract category name */
-      const id = entry.target.id; /* 's-cat-Align' */
-      const c = id.replace('s-cat-', '');
-      ratios.set(c, entry.intersectionRatio);
-    });
-    update();
-  }, {
-    root: sc,
-    /* Thresholds densely sampled so the most-visible changes promptly */
-    threshold: [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0]
-  });
-
-  sections.forEach(s => observer.observe(s.el));
-}
-
-/* ─── INPUT pattern builder ─────────────────────────────────────── */
-const INPUT_ROWS=[.12,.30,.48];
-const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-
-function buildInputPattern(ch,cmd,pat,W,H,idx){
-  const COLORS=[LIME_BG,PINK_BG,GRAY_BG];
-  const lines=[];
-  const label='#'+cmd.n+' '+cmd.text;
-  const stageBottom=safeStageBottom(H);
-
-  const xL = W * 0.04;
-  const xR = W * VIDEO_RIGHT_BOUND_FRAC;
-
-  let labelW = 180;
-  try{
-    const probe = document.createElement('canvas').getContext('2d');
-    if(probe){
-      probe.font = FM(CMD_FS);
-      labelW = probe.measureText(label).width + CMD_PX*2 + 4;
-    }
-  }catch(_){}
-
-  const genRight = xR - labelW;
-  const cols = [
-    xL + (genRight - xL) * 0.02,
-    xL + (genRight - xL) * 0.30,
-    xL + (genRight - xL) * 0.58,
-    xL + (genRight - xL) * 0.82
-  ];
-
-  const pass = Math.floor(idx/12);
-  const colIdx = idx % 4;
-  const rowIdx = Math.floor((idx % 12) / 4);
-
-  const colX = cols[colIdx];
-  const rowY = H * INPUT_ROWS[rowIdx];
-
-  const nextX = colIdx < 3 ? cols[colIdx+1] : genRight;
-  const cellW = Math.max(40, nextX - colX);
-  const cellH = H * (INPUT_ROWS[1] - INPUT_ROWS[0]);
-
-  const x0 = clamp(colX, xL, genRight - cellW);
-  const y0 = clamp(rowY, 0, stageBottom - cellH);
-
-  const colorIdx = (idx + pass) % 3;
-  const colorB = COLORS[(colorIdx + 1) % 3];
-  const colorC = COLORS[(colorIdx + 2) % 3];
-
-  const step = CMD_FS + 4;
-  const rowCount = Math.min(Math.floor(cellH / step), 4);
-  const charStep = CMD_FS + 6;
-
-  for(let ri = 0; ri < rowCount; ri++){
-    const y = clamp(y0 + ri * step, 0, stageBottom - CMD_FS);
-    const charCount = Math.min(Math.floor(cellW / charStep), 4);
-    for(let ci = 0; ci < charCount; ci++){
-      const x = clamp(x0 + ci * charStep, xL, xR - 30);
-      const txt = ci % 4 === 0 ? '#' + cmd.n : ch;
-      lines.push({x, y, text: txt, fs: CMD_FS, bg: COLORS[colorIdx]});
+  /* ── SCANNER FLASH ── */
+  function triggerScannerFlash() {
+    if (scannerFlash) {
+      scannerFlash.classList.add('active');
+      /* Rebuild grid AT the peak of the flash (white screen covers transition) */
+      setTimeout(() => { buildGrid(); }, 100);
+      setTimeout(() => scannerFlash.classList.remove('active'), 700);
     }
   }
 
-  const diagCount = Math.max(4, rowCount - 1);
-  for(let di = 0; di < diagCount; di++){
-    const t = di / (diagCount - 1);
-    const baseX = colIdx % 2 === 0
-      ? x0 + t * cellW * 0.6
-      : x0 + cellW * (1 - t * 0.6);
-    const x = clamp(baseX, xL, genRight);
-    const y = clamp(y0 + di * step + step * 0.5, 0, stageBottom - CMD_FS);
-    lines.push({x, y, text: label, fs: CMD_FS, bg: colorB});
-  }
-
-  const markerX = clamp(x0, xL, genRight);
-  const markerY = clamp(y0 - step, 0, stageBottom - CMD_FS);
-  lines.push({x: markerX, y: markerY, text: label, fs: CMD_FS, bg: colorC});
-
-  inputStamps.push({lines, born: Date.now()});
-  if(inputStamps.length > 72) inputStamps.shift();
-}
-
-/* ─── Index / Sections ──────────────────────────────────────────── */
-function buildIndex(){
-  const g=$('idx-g');g.innerHTML='';
-  cats.forEach(c=>{
-    const b=document.createElement('button');b.className='idx-b';b.textContent=c;
-    b.addEventListener('click',()=>{const sec=b.closest('.idx-sec');if(sec){sec.classList.add('inv');setTimeout(()=>sec.classList.remove('inv'),600)}$('s-cat-'+c)?.scrollIntoView({behavior:'smooth'})});
-    g.appendChild(b);
-  });
-}
-function buildSections(){
-  const dyn=$('dyn');dyn.innerHTML='';
-  [...cats].reverse().forEach((c,ri)=>{
-    const sec=document.createElement('section');sec.className='s-cat';sec.id='s-cat-'+c;
-    sec.setAttribute('data-lbl',c.toUpperCase());
-    let extra='';
-    if(c==='Input')extra=`<div id="input-hint-bar">TYPE TO INSERT ↓</div>`;
-    if(c==='Control')extra=`<div id="control-hint-bar">DRAG TO CONTROL ↓</div>`;
-    sec.innerHTML=`<canvas class="worm-cv" id="worm-${c}"></canvas>${extra}<div class="cat-row" id="row-${c}"></div>`;
-    dyn.appendChild(sec);
-    if(ri<cats.length-1){
-      const idx=document.createElement('section');idx.className='idx-sec';
-      idx.innerHTML=`<img src="Whole_content_index.jpg" class="sec-bg" alt=""><div class="idx-ctr"><p class="idx-d">You enact everyday commands through:</p><div class="idx-g idx-clone"></div></div>`;
-      dyn.appendChild(idx);
-    }
-  });
-  document.querySelectorAll('.idx-clone').forEach(g=>{g.innerHTML='';cats.forEach(c=>{const b=document.createElement('button');b.className='idx-b';b.textContent=c;b.addEventListener('click',()=>{const sec=b.closest('.idx-sec');if(sec){sec.classList.add('inv');setTimeout(()=>sec.classList.remove('inv'),600)}$('s-cat-'+c)?.scrollIntoView({behavior:'smooth'})});g.appendChild(b)})});
-  cats.forEach(c=>buildTiles(c));
-}
-
-const VIDEO_CFG={
-  Align:{src:'./videos/align_withgraphic.mp4',ranges:[[0,14],[16,29],[30,48]]},
-  Input:{src:'./videos/input_withgraphic.mp4',ranges:[[0,15],[16,47],[51,88]]},
-  Select:{src:'./videos/select_withgraphic.mp4',ranges:[[0,14],[16,47],[48,72]]},
-  Loop:{src:'./videos/loop_withgraphic.mp4',ranges:[[0,24],[29,45],[50,69]]},
-  Control:{src:'./videos/control_withgraphic.mp4',ranges:[[2,23],[26,50],[55,73]]},
-  Edge:{src:'./videos/edge_withgraphic.mp4',ranges:[[0,20],[21,42],[46,70]]}
-};
-
-function buildTiles(c){
-  const row=$('row-'+c);
-  if(!row)return;
-  row.innerHTML='';
-
-  const cmds=D[c];
-  if(!cmds||!cmds.length)return;
-  const n=Math.min(cmds.length,3);
-  const cfg=VIDEO_CFG[c]||{src:'./videos/align_withgraphic.mp4',ranges:[[0,30],[30,60],[60,90]]};
-
-  for(let i=0;i<n;i++){
-    const tStart=parseFloat((cfg.ranges[i]||[0,30])[0]);
-    const tEnd  =parseFloat((cfg.ranges[i]||[0,30])[1]);
-    const src   =cfg.src;
-    const cmdText='#'+cmds[i].n+' '+cmds[i].text;
-
-    const f=document.createElement('div');
-    f.className='frame';
-    f.dataset.tstart=String(tStart);
-    f.dataset.tend  =String(tEnd);
-    f.dataset.snd   ='0';
-
-    const ph=document.createElement('div');
-    ph.className='fr-ph';
-    f.appendChild(ph);
-
-    const vid=document.createElement('video');
-    vid.autoplay   =true;
-    vid.muted      =true;
-    vid.playsInline=true;
-    vid.preload    ='auto';
-    vid.loop       =false;
-    vid.setAttribute('style',
-      'position:absolute;inset:0;width:100%;height:100%;'+
-      'object-fit:contain;display:block;visibility:visible;opacity:1;'+
-      'z-index:5;background:#f0f0ee;border:none;outline:none;'+
-      'clip-path:inset(3px 1px 3px 1px);-webkit-clip-path:inset(3px 1px 3px 1px)');
-
-    const srcEl=document.createElement('source');
-    srcEl.src =''+src;
-    srcEl.type='video/mp4';
-    vid.appendChild(srcEl);
-
-    vid.addEventListener('loadedmetadata',function(){
-      if(this.currentTime<tStart||this.currentTime>tEnd)this.currentTime=tStart;
-    });
-    vid.addEventListener('timeupdate',function(){
-      if(this.currentTime>=tEnd-0.05)this.currentTime=tStart;
-    });
-
-    f.appendChild(vid);
-    vid.play().catch(function(){});
-
-    const sndBtn=document.createElement('button');
-    sndBtn.className='snd-btn';
-    sndBtn.textContent='Sound Off';
-    sndBtn.addEventListener('click',function(e){
+  /* ── HELP PANEL TOGGLE ── */
+  const helpBtn   = document.getElementById('help-btn');
+  const helpPanel = document.getElementById('help-panel');
+  if (helpBtn && helpPanel) {
+    helpBtn.addEventListener('click', e => {
       e.stopPropagation();
-      if(f.dataset.snd==='1'){
-        vid.muted=true;f.dataset.snd='0';sndBtn.textContent='Sound Off';
-      }else{
-        muteAllExcept(f);vid.muted=false;f.dataset.snd='1';sndBtn.textContent='Sound On';
-      }
+      const isHidden = helpPanel.hasAttribute('hidden');
+      if (isHidden) { helpPanel.removeAttribute('hidden'); helpBtn.classList.add('active'); }
+      else          { helpPanel.setAttribute('hidden','');  helpBtn.classList.remove('active'); }
     });
-
-    f.appendChild(sndBtn);
-
-    f.addEventListener('mouseenter',function(){
-      muteAllExcept(f);vid.muted=false;f.dataset.snd='1';sndBtn.textContent='Sound On';
+    /* Close panel when clicking elsewhere */
+    document.addEventListener('click', () => {
+      helpPanel.setAttribute('hidden', '');
+      helpBtn.classList.remove('active');
     });
-    f.addEventListener('mouseleave',function(){
-      vid.muted=true;f.dataset.snd='0';sndBtn.textContent='Sound Off';
-    });
-
-    f.addEventListener('click',function(){
-      showDetail(c,{text:cmdText,video:src,tStart:tStart,tEnd:tEnd});
-    });
-
-    row.appendChild(f);
-  }
-}
-
-
-function muteAllExcept(exceptFrame){
-  document.querySelectorAll('.frame').forEach(f=>{
-    if(f===exceptFrame)return;
-    const v=f.querySelector('video');if(v){v.muted=true}
-    f.dataset.snd='0';
-    const btn=f.querySelector('.snd-btn');if(btn)btn.textContent='Sound Off';
-  });
-}
-function checkVideos(){
-  const now=Date.now();if(now-lastVis<300)return;lastVis=now;
-  document.querySelectorAll('.frame').forEach(f=>{
-    const r=f.getBoundingClientRect();
-    const vis=r.bottom>0&&r.top<window.innerHeight;
-    const v=f.querySelector('video');if(!v)return;
-    if(vis&&v.paused)v.play().catch(()=>{});
-    else if(!vis&&!v.paused)v.pause();
-  });
-}
-
-/* ─── Wire Events ────────────────────────────────────────────────── */
-function wireEvents(){
-  /* ALIGN — generous grab radius */
-  const cvA=$('worm-Align');
-  if(cvA){
-    cvA.addEventListener('mousedown',e=>{
-      const r=cvA.getBoundingClientRect();const rx=e.clientX-r.left,ry=e.clientY-r.top;
-      let best=null,bd=9999;
-      alignBlocks.forEach((b,i)=>{const d=Math.hypot(b.x-rx,b.y-ry);if(d<bd&&d<380){bd=d;best=i}});
-      if(best!==null)alignDrag={i:best,ox:rx,oy:ry,lastSx:rx,lastSy:ry};
-    });
-    cvA.addEventListener('mousemove',e=>{
-      if(!alignDrag)return;
-      const r=cvA.getBoundingClientRect();const rx=e.clientX-r.left,ry=e.clientY-r.top;
-      const dx=rx-alignDrag.ox,dy=ry-alignDrag.oy;
-      const b=alignBlocks[alignDrag.i];
-      b.vx=dx*.5;b.vy=dy*.5;b.x+=dx*.7;b.y+=dy*.7;b.snapped=false;
-      if(Math.hypot(rx-alignDrag.lastSx,ry-alignDrag.lastSy)>20){
-        alignStamps.push({x:b.x,y:b.y,text:'#'+b.n+' '+b.text,bgColor:b.bgColor});
-        alignDrag.lastSx=rx;alignDrag.lastSy=ry;
-      }
-      alignDrag.ox=rx;alignDrag.oy=ry;
-    });
-    cvA.addEventListener('mouseup',()=>{alignDrag=null});
-    cvA.addEventListener('mouseleave',()=>{alignDrag=null});
   }
 
-  $('worm-Select')?.addEventListener('click',e=>{
-    const r=$('worm-Select').getBoundingClientRect();
-    const pt={x:e.clientX-r.left,y:e.clientY-r.top};
-    selectAnchors.push(pt);
-    if(selectAnchors.length===2){
-      const a=selectAnchors[0],b=selectAnchors[1];
-      const cmd=D.Select[selectConns.length%D.Select.length];
-      const dist=Math.hypot(b.x-a.x,b.y-a.y);
-      const midX=(a.x+b.x)/2,midY=(a.y+b.y)/2;
-      const tagCount=Math.max(2,Math.round(dist/58));
-      const tags=[];
-      for(let ti=0;ti<=tagCount;ti++){
-        const t=ti/(tagCount||1);
-        const wx=a.x+(b.x-a.x)*t,wy=a.y+(b.y-a.y)*t;
-        const catenary=Math.sin(t*Math.PI);
-        const leanDir=t<.5?1:-1;
-        const leanMag=Math.abs(.5-t)*.45;
-        tags.push({
-          wireX:wx,wireY:wy,midX,midY,t,
-          offset:0,targetOffset:48+catenary*78,
-          vy:3+Math.random()*4,
-          settled:false,fullySettled:false,
-          tilt:leanDir*leanMag*(.28+Math.random()*.18),
-          swayT:Math.random()*Math.PI*2,
-          text:'#'+cmd.n+' '+cmd.text,
-          bgColor:CMD_BG[ti%CMD_BG.length]
-        });
+  /* PRINT/DON'T PRINT removed — setComply no longer needed */
+
+  /* ── COLLECTION IMAGES ── */
+  const SRC_COUNT = 61, REPEATS = 4;
+  function buildSrcList() {
+    const list = [];
+    for (let i = 0; i < SRC_COUNT; i++) for (let r = 0; r < REPEATS; r++) list.push(i);
+    return list;
+  }
+  function srcFile(idx) {
+    return `square%20collection/square%20grid${idx + 1}.jpg`;
+  }
+
+  /* ── PINNED / DAMAGE / SEARCHED ── */
+  const pinnedSet   = new Set();
+  const damageMap   = new Map();
+  const searchedSrcs = new Set();
+  function getDmg(n) { return damageMap.get(n) || 0; }
+  function addDmg(n) { damageMap.set(n, Math.min(4, getDmg(n) + 1)); }
+
+  /* ── BOOK ADVANCE (stub — no book panel, kept for scanner cycle) ── */
+  function advanceSpread() { /* book panel removed */ }
+
+  /* ── GRID BUILDER ── */
+  const SIZE_POOL = [1,1,1,1,1,1,1,1,1,1, 2,2,2,2,2,2,2,2,2,2,2,2,2,2,2, 4,4,4];
+  let searchMatchEls = [], persistentSearchSrc = null;
+
+  function buildGrid() {
+    const W = archiveContent ? archiveContent.offsetWidth : 0;
+    if (W <= 0) { requestAnimationFrame(buildGrid); return; }
+    const roughUnit = W < 400 ? 64 : W < 800 ? 80 : 96;
+    const COLS = Math.max(3, Math.floor(W / roughUnit));
+    const UNIT = Math.floor(W / COLS);
+
+    const grid = {}, colH = new Array(COLS).fill(0);
+    const srcList = shuffle(buildSrcList());
+    const sizes   = shuffle([...SIZE_POOL, ...SIZE_POOL, ...SIZE_POOL]);
+    const placements = [];
+    let tileIndex = 0, sIdx = 0;
+
+    function isAdj(col, row, n, srcIdx) {
+      for (let dc = -1; dc <= n; dc++) for (let dr = -1; dr <= n; dr++) {
+        if (dc >= 0 && dc < n && dr >= 0 && dr < n) continue;
+        if (grid[`${row+dr},${col+dc}`] === srcIdx) return true;
       }
-      selectConns.push({ax:a.x,ay:a.y,bx:b.x,by:b.y,cmd,tags,born:Date.now()});
-      if(selectConns.length>10)selectConns.shift();
-      selectAnchors=[];
+      return false;
     }
-  });
-
-  /* ─── LOOP — elastic energy injection on drag ─────────────────── */
-  const cvL=$('worm-Loop');
-  if(cvL){
-    cvL.addEventListener('mousedown',e=>{
-      const r=cvL.getBoundingClientRect();
-      loopDrag={ox:e.clientX-r.left, oy:e.clientY-r.top};
-    });
-    cvL.addEventListener('mousemove',e=>{
-      if(!loopDrag)return;
-      const r=cvL.getBoundingClientRect();
-      const rx=e.clientX-r.left;
-      const ry=e.clientY-r.top;
-      const dx=rx-loopDrag.ox;
-      const dy=ry-loopDrag.oy;
-      /* Drag motion injects ENERGY (not raw position).
-         Magnitude scales with movement; capped at 1.0. */
-      const motion = Math.hypot(dx, dy);
-      loopEnergy = Math.min(1, loopEnergy + motion * 0.008);
-      /* Horizontal drag still adjusts amplitude scale */
-      loopScale = Math.max(.25, Math.min(2.5, loopScale + dx * .004));
-      loopDrag.ox=rx;
-      loopDrag.oy=ry;
-    });
-    cvL.addEventListener('mouseup',()=>{loopDrag=null});
-    cvL.addEventListener('mouseleave',()=>{loopDrag=null});
-  }
-
-  /* ─── CONTROL — document-level pointer tracking ───────────────── */
-  /* Mousedown on the canvas STARTS the drag. After that, mousemove
-     is captured at the document level so the drag continues no matter
-     where the cursor goes — much more open feel than canvas-bound. */
-  const cvC=$('worm-Control');
-  if(cvC){
-    cvC.addEventListener('mousedown',e=>{
-      controlDragging=true;
-      controlInteracted=true;
-      controlCanvasRect = cvC.getBoundingClientRect();
-      controlLastPt={x:e.clientX-controlCanvasRect.left, y:e.clientY-controlCanvasRect.top};
-      /* Add a trace immediately at the down position for instant feedback */
-      addControlTrace(controlLastPt.x, controlLastPt.y);
-    });
-
-    /* Document-level move while dragging */
-    document.addEventListener('mousemove', e=>{
-      if(!controlDragging || !controlCanvasRect) return;
-      const pt = {
-        x: e.clientX - controlCanvasRect.left,
-        y: e.clientY - controlCanvasRect.top
-      };
-      if(controlLastPt && Math.hypot(pt.x-controlLastPt.x, pt.y-controlLastPt.y) > 14){
-        addControlTrace(pt.x, pt.y);
-        controlLastPt = pt;
+    function bestPos(n) {
+      let bC = 0, bH = Infinity;
+      for (let c = 0; c <= COLS - n; c++) {
+        let h = 0;
+        for (let dc = 0; dc < n; dc++) h = Math.max(h, colH[c+dc]);
+        if (h < bH) { bH = h; bC = c; }
       }
-    });
-
-    /* Release ANYWHERE on document ends the drag */
-    document.addEventListener('mouseup', ()=>{
-      if(controlDragging){
-        controlDragging=false;
-        controlLastPt=null;
-        controlCanvasRect=null;
-      }
-    });
-
-    /* Refresh rect on scroll/resize while dragging */
-    window.addEventListener('resize', ()=>{
-      if(controlDragging){
-        controlCanvasRect = cvC.getBoundingClientRect();
-      }
-    });
-    $('sc')?.addEventListener('scroll', ()=>{
-      if(controlDragging){
-        controlCanvasRect = cvC.getBoundingClientRect();
-      }
-    });
-  }
-
-  $('worm-Edge')?.addEventListener('click',e=>{
-    const r=$('worm-Edge').getBoundingClientRect();
-    edgeExplode(e.clientX-r.left,e.clientY-r.top,$('worm-Edge').offsetWidth,$('worm-Edge').offsetHeight);
-  });
-}
-
-/* ─── CONTROL trace builder ─────────────────────────────────────── */
-function addControlTrace(x,y){
-  const cmds=D.Control;
-  const boxH=CMD_FS+CMD_PY*2+2;
-  const intensity=Math.min(1,controlTraces.length/60);
-  const layerCount=Math.round(2+intensity*18);
-  const dxPerLayer=intensity*2.5;
-  const dyPerLayer=intensity*1.8;
-
-  const cmdBoxes=cmds.map((cmd,i)=>({
-    text:'#'+cmd.n+' '+cmd.text,
-    bg:CMD_BG[i],
-    localY:i*boxH
-  }));
-
-  const layers=[];
-  for(let li=0;li<layerCount;li++){
-    layers.push({dx:li*dxPerLayer,dy:li*dyPerLayer});
-  }
-
-  controlTraces.push({x,y,cmdBoxes,layers,intensity});
-  if(controlTraces.length>400)controlTraces.shift();
-}
-
-/* ─── Helpers ────────────────────────────────────────────────────── */
-function sz(cv){
-  const dpr=devicePixelRatio||1,W=cv.parentElement.offsetWidth,H=cv.offsetHeight;
-  if(!W||!H)return null;
-  const nW=W*dpr,nH=H*dpr;
-  if(cv.width!==nW||cv.height!==nH){cv.width=nW;cv.height=nH;cv.style.width=W+'px';cv.style.height=H+'px'}
-  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
-  return{ctx,W,H};
-}
-function arrow(ctx,x1,y1,x2,y2,s=4){
-  const a=Math.atan2(y2-y1,x2-x1);
-  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-  ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-s*Math.cos(a-Math.PI/6),y2-s*Math.sin(a-Math.PI/6));ctx.lineTo(x2-s*Math.cos(a+Math.PI/6),y2-s*Math.sin(a+Math.PI/6));ctx.closePath();ctx.fill();
-}
-function block(ctx,x,y,tw,fs,bg,px=6,py=4){
-  ctx.fillStyle=bg;ctx.fillRect(x-px,y-fs*.55-py,tw+px*2,fs+py*2);
-}
-function drawBg(ctx,W,H,cmds){
-  ctx.save();ctx.font=FM(12);ctx.textBaseline='top';ctx.fillStyle=`rgba(10,10,10,${BG_ALPHA})`;
-  const unit=cmds.map(c=>'#'+c.n+' '+c.text).join('  ·  ')+'  ·  ';
-  const uw=ctx.measureText(unit).width;
-  for(let row=0;row<Math.ceil(H/24)+1;row++){const reps=Math.ceil(W/uw)+2;for(let ri=0;ri<reps;ri++)ctx.fillText(unit,ri*uw,row*24)}
-  ctx.restore();
-}
-
-function drawUnifiedCommandStack(ctx, W, H, dataset){
-  ctx.font=FM(CMD_FS);
-  ctx.textBaseline='middle';
-  dataset.forEach((cmd,i)=>{
-    const y = H * UNIFIED_CMD_ROWS[i];
-    const x = W * UNIFIED_CMD_X_FRAC;
-    const label = '#'+cmd.n+' '+cmd.text;
-    const tw = ctx.measureText(label).width;
-    block(ctx, x, y, tw, CMD_FS, CMD_BG[i], CMD_PX, CMD_PY);
-    ctx.fillStyle='rgba(10,10,10,.92)';
-    ctx.fillText(label, x, y);
-    ctx.fillStyle='rgba(0,0,0,.07)';
-    ctx.fillRect(x, y+CMD_FS*.7, tw, 1);
-  });
-}
-
-/* ═══ ALIGN ════════════════════════════════════════════════════════ */
-function initAlign(W,H){
-  if(alignBlocks.length)return;
-  D.Align.forEach((cmd,i)=>{
-    const tx = W * UNIFIED_CMD_X_FRAC;
-    const ty = H * UNIFIED_CMD_ROWS[i];
-    alignBlocks.push({
-      n:cmd.n,text:cmd.text,bgColor:CMD_BG[i],
-      tx,ty,
-      x: W*.04 + Math.random()*W*.92,
-      y: H*.04 + Math.random()*H*.88,
-      vx:(Math.random()-.5)*4,vy:(Math.random()-.5)*4,
-      snapped:false
-    });
-  });
-}
-function renderAlign(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  initAlign(W,H);
-  ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Align);
-
-  ctx.save();
-  ctx.strokeStyle='rgba(0,0,0,.04)';ctx.lineWidth=.5;
-  const guideX = W * UNIFIED_CMD_X_FRAC;
-  ctx.beginPath();
-  ctx.moveTo(guideX, H*UNIFIED_CMD_ROWS[0] - 30);
-  ctx.lineTo(guideX, H*UNIFIED_CMD_ROWS[2] + 30);
-  ctx.stroke();
-  alignBlocks.forEach(b=>{
-    ctx.beginPath();
-    ctx.moveTo(guideX-W*.02, b.ty);
-    ctx.lineTo(guideX+W*.02, b.ty);
-    ctx.stroke();
-  });
-  ctx.restore();
-
-  alignBlocks.forEach((b,i)=>{
-    if(alignDrag?.i===i)return;
-    const k=b.snapped?.18:.055;
-    b.vx+=(b.tx-b.x)*k;b.vy+=(b.ty-b.y)*k;
-    b.vx*=.8;b.vy*=.8;b.x+=b.vx;b.y+=b.vy;
-    if(Math.hypot(b.x-b.tx,b.y-b.ty)<1.5&&Math.hypot(b.vx,b.vy)<.15){
-      b.snapped=true;b.x=b.tx;b.y=b.ty;
+      return { col: bC, baseRow: bH };
     }
-  });
-
-  ctx.save();ctx.globalAlpha=1;
-  alignStamps.forEach(s=>{
-    ctx.font=FM(CMD_FS);ctx.textBaseline='middle';
-    const tw=ctx.measureText(s.text).width;
-    block(ctx,s.x,s.y,tw,CMD_FS,s.bgColor,CMD_PX,CMD_PY);
-    ctx.fillStyle='rgba(10,10,10,.9)';ctx.fillText(s.text,s.x,s.y);
-  });
-  ctx.restore();
-
-  ctx.textBaseline='middle';
-  alignBlocks.forEach(b=>{
-    const label='#'+b.n+' '+b.text;
-    ctx.font=FM(CMD_FS);
-    const tw=ctx.measureText(label).width;
-    block(ctx,b.x,b.y,tw,CMD_FS,b.bgColor,CMD_PX,CMD_PY);
-    ctx.fillStyle='rgba(10,10,10,.92)';
-    ctx.fillText(label,b.x,b.y);
-    ctx.fillStyle='rgba(0,0,0,.07)';
-    ctx.fillRect(b.x,b.y+CMD_FS*.7,tw,1);
-    if(!b.snapped&&Math.hypot(b.x-b.tx,b.y-b.ty)>20){
-      ctx.strokeStyle='rgba(0,0,0,.06)';ctx.fillStyle='rgba(0,0,0,.06)';ctx.lineWidth=.7;
-      arrow(ctx,b.x+tw+4,b.y,b.tx+tw*.3+4,b.ty,2.5);
-    }
-  });
-}
-
-/* ═══ INPUT ════════════════════════════════════════════════════════ */
-function renderInput(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Input);
-
-  const stageBottom=safeStageBottom(H);
-  const xR = W * VIDEO_RIGHT_BOUND_FRAC;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, xR, stageBottom);
-  ctx.clip();
-
-  ctx.textBaseline='middle';
-  for(const stamp of inputStamps){
-    for(const line of stamp.lines){
-      ctx.font=FM(line.fs);
-      const tw=ctx.measureText(line.text).width;
-      block(ctx,line.x,line.y,tw,line.fs,line.bg,5,3);
-      ctx.fillStyle='rgba(10,10,10,.9)';
-      ctx.fillText(line.text,line.x,line.y);
-    }
-  }
-  ctx.restore();
-
-  drawUnifiedCommandStack(ctx, W, H, D.Input);
-}
-
-/* ═══ SELECT ════════════════════════════════════════════════════════ */
-function renderSelect(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Select);
-  const cx=W/2,cy=H/2;
-  const stageBottom=safeStageBottom(H);
-  ctx.strokeStyle='rgba(0,0,0,.03)';ctx.fillStyle='rgba(0,0,0,.03)';ctx.lineWidth=.5;
-  for(let gx=50;gx<W;gx+=55){for(let gy=50;gy<stageBottom;gy+=55){
-    const dx=gx-cx,dy=gy-cy,d=Math.max(Math.hypot(dx,dy),1);
-    arrow(ctx,gx,gy,gx-dy/d*8,gy+dx/d*8,2);
-  }}
-  for(const conn of selectConns){
-    const{ax,ay,bx,by,tags}=conn;
-    ctx.save();ctx.strokeStyle='rgba(0,0,0,.08)';ctx.lineWidth=.8;ctx.setLineDash([4,5]);
-    ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();ctx.setLineDash([]);ctx.restore();
-    tags.forEach(tag=>{
-      if(!tag.fullySettled){
-        if(!tag.settled){
-          tag.vy+=(tag.targetOffset-tag.offset)*.07+.22;tag.vy*=.72;tag.offset+=tag.vy;
-          tag.swayT+=.022;tag.tilt=tag.tilt*.97+Math.sin(tag.swayT)*.025;
-          if(Math.abs(tag.offset-tag.targetOffset)<.5&&Math.abs(tag.vy)<.3){
-            tag.offset=tag.targetOffset;tag.vy=0;tag.settled=true;
-          }
-        }else{
-          tag.swayT+=.008;
-          const sway=Math.sin(tag.swayT)*0.008;
-          tag.tilt=tag.tilt*.998+sway;
-          if(Math.abs(tag.tilt)<.001){tag.tilt=0;tag.fullySettled=true}
-        }
-      }
-      const gatherX=(tag.midX-tag.wireX)*.12;
-      ctx.save();ctx.strokeStyle='rgba(0,0,0,.07)';ctx.lineWidth=.7;
-      ctx.beginPath();ctx.moveTo(tag.wireX,tag.wireY);ctx.lineTo(tag.wireX+gatherX,tag.wireY+tag.offset);ctx.stroke();
-      ctx.translate(tag.wireX+gatherX,tag.wireY+tag.offset);ctx.rotate(tag.tilt||0);
-      ctx.font=FM(CMD_FS);const tw=ctx.measureText(tag.text).width;
-      ctx.fillStyle=tag.bgColor;ctx.fillRect(-tw/2-CMD_PX,-(CMD_FS*.55+CMD_PY),tw+CMD_PX*2,CMD_FS+CMD_PY*2);
-      ctx.fillStyle='rgba(10,10,10,.9)';ctx.textBaseline='middle';ctx.fillText(tag.text,-tw/2,0);
-      ctx.restore();
-    });
-    [[ax,ay],[bx,by]].forEach(([x2,y2])=>{ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.arc(x2,y2,3.5,0,Math.PI*2);ctx.fill()});
-  }
-  if(selectAnchors.length===1){
-    const a=selectAnchors[0];
-    ctx.fillStyle='rgba(0,0,0,.18)';ctx.beginPath();ctx.arc(a.x,a.y,3.5,0,Math.PI*2);ctx.fill();
-    ctx.strokeStyle='rgba(0,0,0,.06)';ctx.lineWidth=.6;ctx.beginPath();ctx.arc(a.x,a.y,18,0,Math.PI*2);ctx.stroke();
-  }
-}
-
-/* ═══ LOOP — elastic energy model ══════════════════════════════════
-   loopEnergy is the "agitation level" 0..1. Each frame it decays
-   exponentially. While dragging, energy is injected proportional
-   to motion. Wave amplitude and phase advance scale with energy,
-   so:
-     - At rest → energy=0 → streams sit nearly horizontal (very low amp)
-     - First drag → energy spikes → streams bounce
-     - After release → springs back to stillness
-═══════════════════════════════════════════════════════════════════ */
-function renderLoop(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Loop);
-
-  /* Energy decays exponentially when not dragging.
-     The first time the user drags, this springs the streams to life;
-     after release, the streams gently settle back. */
-  if(!loopDrag){
-    loopEnergy *= 0.965; /* ~65 frames to decay 90% — natural settle */
-    if(loopEnergy < 0.0005) loopEnergy = 0;
-  }
-  /* Wave phase advances proportional to current energy.
-     At energy=0, phase doesn't move → fully still.
-     At energy=1, fast advance → animated bounce. */
-  loopPhase += loopEnergy * 0.18;
-
-  /* Visual amplitude blends a base "rest amplitude" (low, just to keep
-     light structure) and an "active amplitude" driven by energy. */
-  const restAmpFactor = 0.012;        /* almost flat at rest */
-  const activeAmpFactor = 0.085;      /* full bounce */
-  const energyEased = loopEnergy * loopEnergy * (3 - 2*loopEnergy); /* smoothstep */
-  const ampFactor = restAmpFactor + (activeAmpFactor - restAmpFactor) * energyEased;
-
-  const cmds=D.Loop;
-  const streams=10;
-  const streamBg=[LIME_BG,PINK_BG,GRAY_BG,LIME_BG,PINK_BG,GRAY_BG,LIME_BG,PINK_BG,GRAY_BG,LIME_BG];
-
-  for(let si=0;si<streams;si++){
-    const frac=si/streams;
-    const baseY=H*.05+frac*H*.9;
-    const amp = H * ampFactor * loopScale * (1 + Math.sin(si*1.1) * 0.5);
-    const freq = .55 + si*.22;
-    const spdSign = (si%2===0 ? 1 : -1);
-    const cmd = cmds[si % cmds.length];
-    const unit = '#' + cmd.n + ' ' + cmd.text + '  ';
-    const fs = 15;
-    ctx.font = FM(fs);
-    const uw = ctx.measureText(unit).width;
-    ctx.textBaseline = 'middle';
-    const bg = streamBg[si];
-
-    /* Horizontal scroll only happens during energy (drag injects it) */
-    const scroll = (loopPhase * spdSign * 32) % uw;
-    const phase = loopPhase * spdSign;
-
-    for(let sx=-uw+scroll; sx<W+uw; sx+=uw){
-      const relX = sx / W;
-      const y = baseY + Math.sin(relX*Math.PI*freq*2 + phase) * amp;
-      const dy2 = Math.cos(relX*Math.PI*freq*2 + phase) * amp * (Math.PI*freq*2/W);
-      const ang = Math.atan2(dy2, 1) * 0.52;
-      ctx.save();
-      ctx.translate(sx, y);
-      ctx.rotate(ang);
-      ctx.fillStyle = bg;
-      ctx.fillRect(-2, -fs*.55-3, uw+4, fs+5);
-      ctx.fillStyle = 'rgba(10,10,10,.88)';
-      ctx.fillText(unit, 0, 0);
-      ctx.restore();
-    }
-  }
-}
-
-/* ═══ CONTROL — no clipping, traces render anywhere ═════════════════
-   Stamp positions come from document-level pointer tracking, so
-   the user can drag right off the canvas, across the screen, even
-   below the video row — and traces continue being deposited.
-   The video row's higher z-index covers any overlap automatically. */
-function renderControl(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Control);
-
-  const boxH=CMD_FS+CMD_PY*2+2;
-  ctx.font=FM(CMD_FS);ctx.textBaseline='middle';
-
-  drawUnifiedCommandStack(ctx, W, H, D.Control);
-
-  if(controlInteracted){
-    /* NO clip rectangle — traces render across full canvas H.
-       Drag positions captured at document level can fall anywhere. */
-    const visTraces=controlTraces.length>2?controlTraces.slice(2):controlTraces;
-    for(const trace of visTraces){
-      const{x,y,cmdBoxes,layers}=trace;
-      const maxW=Math.max(...cmdBoxes.map(b=>ctx.measureText(b.text).width));
-      const unifiedW=maxW+CMD_PX*2;
-
-      for(let li=layers.length-1;li>=0;li--){
-        const l=layers[li];
-        for(let bi=0;bi<cmdBoxes.length;bi++){
-          const box=cmdBoxes[bi];
-          const bx=x+l.dx;
-          const by=y+box.localY+l.dy;
-          ctx.fillStyle=box.bg;
-          ctx.fillRect(bx-CMD_PX,by-boxH/2,unifiedW,boxH);
-          if(li<=2){
-            ctx.fillStyle='rgba(10,10,10,.92)';
-            ctx.fillText(box.text,bx+CMD_PX,by);
-          }
+    function fillGaps(col, n, baseRow) {
+      for (let dc = 0; dc < n; dc++) {
+        let r = colH[col+dc];
+        while (r < baseRow) {
+          placements.push({ spacer: true, row: r, col: col+dc, n: 1 });
+          r++; colH[col+dc] = r;
         }
       }
     }
-  }
-}
+    function occupy(col, n, baseRow, srcIdx) {
+      for (let dc = 0; dc < n; dc++) {
+        for (let dr = 0; dr < n; dr++) grid[`${baseRow+dr},${col+dc}`] = srcIdx;
+        colH[col+dc] = baseRow + n;
+      }
+    }
 
-/* ═══ EDGE ═════════════════════════════════════════════════════════ */
-function initEdge(W,H){
-  if(edgeInit)return;edgeInit=true;
-  const stageBottom=safeStageBottom(H);
-  D.Edge.forEach((cmd,ci)=>{
-    for(let j=0;j<6;j++){
-      edgeParts.push({
-        text:'#'+cmd.n+' '+cmd.text,
-        x:W*.20+Math.random()*W*.60,
-        y:H*.15+Math.random()*(stageBottom*.55),
-        vx:(Math.random()-.5)*.6,vy:(Math.random()-.5)*.6,
-        rot:(Math.random()-.5)*.05,vrot:(Math.random()-.5)*.002,
-        bgColor:CMD_BG[ci%CMD_BG.length]
+    const totalTiles = SRC_COUNT * REPEATS;
+    while (tileIndex < totalTiles && sIdx < srcList.length) {
+      let n = sizes[tileIndex % sizes.length] || 2;
+      if (n > COLS) n = Math.min(COLS, 4);
+      const { col, baseRow } = bestPos(n);
+      let pickedSrc = srcList[sIdx], tries = 0;
+      while (isAdj(col, baseRow, n, pickedSrc) && tries < 20) {
+        sIdx = (sIdx + 1) % srcList.length; pickedSrc = srcList[sIdx]; tries++;
+      }
+      fillGaps(col, n, baseRow);
+      placements.push({ spacer: false, tileId: tileIndex, srcIdx: pickedSrc, row: baseRow, col, n });
+      occupy(col, n, baseRow, pickedSrc);
+      sIdx++; tileIndex++;
+    }
+
+    const maxH = Math.max(...colH);
+    let fillSrcIdx = 0;
+    for (let c = 0; c < COLS; c++) {
+      let r = colH[c];
+      while (r < maxH) {
+        placements.push({ spacer: false, tileId: tileIndex++, srcIdx: fillSrcIdx % SRC_COUNT, row: r, col: c, n: 1 });
+        fillSrcIdx++; r++; colH[c] = r;
+      }
+    }
+
+    const pos = u => u * UNIT, px = n => n * UNIT;
+    archiveGrid.innerHTML = '';
+    archiveGrid.style.height = pos(maxH) + 'px';
+
+    placements.forEach(p => {
+      const el = document.createElement('div');
+      const sz = px(p.n);
+      el.style.cssText = `position:absolute;left:${pos(p.col)}px;top:${pos(p.row)}px;width:${sz}px;height:${sz}px;`;
+      if (p.spacer) { el.className = 'grid-spacer'; archiveGrid.appendChild(el); return; }
+
+      el.className = 'grid-item';
+      el.dataset.tid = p.tileId; el.dataset.src = p.srcIdx;
+      el.style.transform = 'none';
+      const dmg = getDmg(p.tileId);
+      if (dmg > 0) el.dataset.damage = dmg;
+      if (pinnedSet.has(p.tileId)) el.dataset.viewed = '1';
+      if (searchedSrcs.has(p.srcIdx)) el.dataset.searched = '1';
+
+      const img = document.createElement('div');
+      img.className = 'grid-img';
+      img.style.backgroundImage = `url('${srcFile(p.srcIdx)}')`;
+
+      const num = document.createElement('div');
+      num.className = 'grid-num';
+      num.textContent = String(p.srcIdx + 1).padStart(2, '0');
+
+      el.appendChild(img); el.appendChild(num);
+      el.addEventListener('click', () => {
+        if (!pinnedSet.has(p.tileId)) {
+          pinnedSet.add(p.tileId);
+          el.dataset.viewed = '1';
+          addDmg(p.tileId);
+          el.classList.add('just-scanned');
+          el.addEventListener('animationend', () => el.classList.remove('just-scanned'), { once: true });
+        }
+      });
+      archiveGrid.appendChild(el);
+    });
+
+    updateScanBounds();
+    updateHeaderCenter();
+
+    /* Restore active search highlight */
+    if (persistentSearchSrc !== null) {
+      searchMatchEls = [];
+      Array.from(archiveGrid.querySelectorAll('.grid-item')).forEach(el => {
+        if (parseInt(el.dataset.src, 10) === persistentSearchSrc) {
+          el.classList.add('search-match'); searchMatchEls.push(el);
+        }
       });
     }
-  });
-}
-function edgeExplode(ex,ey,W,H){
-  D.Edge.forEach((cmd,ci)=>{
-    for(let i=0;i<14;i++){
-      const ang=Math.random()*Math.PI*2,spd=2+Math.random()*4;
-      edgeParts.push({
-        text:'#'+cmd.n+' '+cmd.text,
-        x:ex,y:ey,
-        vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,
-        rot:Math.random()*Math.PI,vrot:(Math.random()-.5)*.02,
-        bgColor:CMD_BG[ci%CMD_BG.length]
-      });
-    }
-  });
-  edgeParts.forEach(p=>{
-    const dx=p.x-ex,dy=p.y-ey,d=Math.max(Math.hypot(dx,dy),1);
-    p.vx+=dx/d*(1.5+Math.random()*2);
-    p.vy+=dy/d*(1.5+Math.random()*2);
-  });
-  if(edgeParts.length>400)edgeParts.splice(0,edgeParts.length-400);
-}
-function renderEdge(cv){
-  const r=sz(cv);if(!r)return;const{ctx,W,H}=r;
-  initEdge(W,H);ctx.fillStyle='#f0f0ee';ctx.fillRect(0,0,W,H);
-  drawBg(ctx,W,H,D.Edge);
-
-  const stageBottom=safeStageBottom(H);
-  ctx.save();
-  ctx.beginPath();ctx.rect(0,0,W,stageBottom);ctx.clip();
-  ctx.strokeStyle='rgba(0,0,0,.04)';ctx.fillStyle='rgba(0,0,0,.04)';ctx.lineWidth=.5;
-  for(let gx=55;gx<W;gx+=65){for(let gy=55;gy<stageBottom;gy+=65){
-    const dx=gx-W/2,dy=gy-stageBottom/2,d=Math.max(Math.hypot(dx,dy),1);
-    arrow(ctx,gx,gy,gx+dx/d*14,gy+dy/d*14,2.5);
-  }}
-  ctx.restore();
-
-  ctx.textBaseline='middle';
-  edgeParts.forEach(p=>{
-    p.vx*=.992;p.vy*=.992;p.vrot*=.992;p.x+=p.vx;p.y+=p.vy;p.rot+=p.vrot;
-    if(p.x<0){p.x=0;p.vx=Math.abs(p.vx)*.6}
-    if(p.x>W){p.x=W;p.vx=-Math.abs(p.vx)*.6}
-    if(p.y<0){p.y=0;p.vy=Math.abs(p.vy)*.6}
-    if(p.y>H){p.y=H;p.vy=-Math.abs(p.vy)*.6}
-    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
-    ctx.font=FM(CMD_FS);const tw=ctx.measureText(p.text).width;
-    ctx.fillStyle=p.bgColor;ctx.fillRect(-tw/2-CMD_PX,-(CMD_FS*.55+CMD_PY),tw+CMD_PX*2,CMD_FS+CMD_PY*2);
-    ctx.fillStyle='rgba(10,10,10,.9)';ctx.fillText(p.text,-tw/2,0);
-    ctx.restore();
-  });
-}
-
-/* ─── Detail ─────────────────────────────────────────────────────── */
-function showDetail(c,cmd){
-  const tStart=cmd.tStart||0;
-  const tEnd=cmd.tEnd||30;
-
-  document.body.classList.add('detail-open');
-
-  let det=document.querySelector('.s-det');
-  if(!det){
-    det=document.createElement('section');det.className='s-det';
-    det.style.cssText='border:none!important;outline:none!important;position:relative';
-    det.innerHTML='<div class="det-room" id="det-room"></div>';
-    $('dyn').prepend(det);
   }
 
-  let bgCv=det.querySelector('#det-bg-canvas');
-  if(!bgCv){
-    bgCv=document.createElement('canvas');bgCv.id='det-bg-canvas';
-    det.insertBefore(bgCv,det.firstChild);
+  /* ── SCAN BOUNDS ── */
+  let scanRect = { left: 0, top: 0, width: 0, height: 0 };
+  function updateScanBounds() {
+    if (!archiveContent || !scanBeam) return;
+    const r = archiveContent.getBoundingClientRect();
+    scanRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    scanBeam.style.left = r.left+'px'; scanBeam.style.width  = r.width+'px';
+    scanBeam.style.top  = r.top+'px';  scanBeam.style.height = r.height+'px';
+    if (scannerHBeam) { scannerHBeam.style.left = r.left+'px'; scannerHBeam.style.width = r.width+'px'; }
   }
-  bgCv.style.display='block';
-  const allCmds=D[c]?D[c].map(d=>'#'+d.n+' '+d.text).join('  ·  '):'';
-  requestAnimationFrame(()=>drawDetBgTexture(bgCv,allCmds));
 
-  const vid=document.createElement('video');
-  vid.autoplay=true;
-  vid.muted=false;
-  vid.playsInline=true;vid.preload='auto';
-  vid.style.cssText=
-    'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;'+
-    'display:block;z-index:1;border:none!important;outline:none!important;'+
-    'background:#f0f0ee;clip-path:inset(3px 1px 3px 1px);'+
-    '-webkit-clip-path:inset(3px 1px 3px 1px)';
-  vid.innerHTML=`<source src="${cmd.video}" type="video/mp4">`;
-  vid.addEventListener('loadedmetadata',()=>{vid.currentTime=tStart});
-  vid.addEventListener('timeupdate',()=>{if(vid.currentTime>=tEnd)vid.currentTime=tStart});
-
-  const rm=$('det-room');
-  rm.style.cssText=
-    'border:none!important;outline:none!important;box-shadow:none!important;'+
-    'position:relative;z-index:2;'+
-    'width:72vw;height:calc(72vw*9/16);'+
-    'max-height:70vh;max-width:calc(70vh*16/9);'+
-    'overflow:hidden;background:transparent';
-  rm.innerHTML='';
-  rm.appendChild(vid);
-  vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})});
-
-  muteAllExcept(null);
-
-  let cluster=det.querySelector('.det-ui-cluster');
-  if(!cluster){
-    cluster=document.createElement('div');
-    cluster.className='det-ui-cluster';
-    det.appendChild(cluster);
+  function updateHeaderCenter() {
+    /* Align RIGHT edge of #header-center exactly to RIGHT edge of archive-content.
+       archive-content right edge = viewport - var(--margin) because main-archive
+       has padding-right: var(--margin). We measure it directly from the DOM. */
+    const hC = document.getElementById('header-center');
+    if (!hC || !archiveContent) return;
+    const gridRect = archiveContent.getBoundingClientRect();
+    /* targetRight: the exact pixel x of grid's right edge */
+    const targetRight = gridRect.right;
+    /* hC must be positioned so its right edge = targetRight.
+       hC is a flex child of fixed-header. Its left position = hLRight + marginLeft.
+       So: hLRight + marginLeft + hCWidth = targetRight
+       marginLeft = targetRight - hCWidth - hLRight */
+    const hL = document.getElementById('header-left');
+    const hLRight = hL ? hL.getBoundingClientRect().right : 0;
+    const hCWidth  = hC.offsetWidth;
+    const ml = targetRight - hCWidth - hLRight;
+    hC.style.marginLeft = Math.max(0, ml) + 'px';
   }
-  cluster.innerHTML='';
 
-  const backBtn=document.createElement('button');
-  backBtn.textContent='Back';
-  backBtn.onclick=()=>{
-    vid.muted=true;vid.pause();
-    document.body.classList.remove('detail-open');
-    $('s-cat-'+c)?.scrollIntoView({behavior:'smooth'});
+  /* ── SCANNER ── */
+  const SCAN_SPEED_UP = 23, SCAN_SPEED_DOWN = 180, GLITCH_ZONE = 0.12;  /* up: 23px/s, down: 180px/s */
+  let scanActive = false, scanGoingUp = true, glitchFired = false, flashFired = false;
+
+  const scanner = {
+    offsetY: 0, lastT: null, raf: null,
+    start() {
+      scanActive = true; scanGoingUp = true; glitchFired = false; flashFired = false;
+      this.offsetY = 0; this.lastT = null;
+      updateScanBounds();
+      if (scanBeam)     scanBeam.style.visibility     = 'visible';
+      if (scannerHBeam) scannerHBeam.style.visibility = 'visible';
+      this.raf = requestAnimationFrame(t => this.tick(t));
+    },
+    stop() {
+      scanActive = false;
+      if (this.raf) cancelAnimationFrame(this.raf);
+      if (scanBeam)     scanBeam.style.visibility     = 'hidden';
+      if (scannerHBeam) scannerHBeam.style.visibility = 'hidden';
+      if (scanBeam) scanBeam.classList.remove('glitching','flashing');
+    },
+    _pos(lineTop) {
+      if (scanBeamLine) scanBeamLine.style.top = lineTop+'px';
+      if (scanBeamGlow) scanBeamGlow.style.top = lineTop+'px';
+      if (scannerHBeam) scannerHBeam.style.top = (scanRect.top + lineTop - 140)+'px';
+    },
+    tick(ts) {
+      if (!scanActive) return;
+      if (this.lastT === null) this.lastT = ts;
+      const dt = Math.min((ts - this.lastT)/1000, 0.05);
+      this.lastT = ts;
+      const speed = scanGoingUp ? SCAN_SPEED_UP : SCAN_SPEED_DOWN;
+
+      if (scanGoingUp) {
+        this.offsetY += speed * dt;
+        this._pos(scanRect.height - this.offsetY);
+        const prog = this.offsetY / scanRect.height;
+        if (prog >= (1 - GLITCH_ZONE) && !glitchFired) {
+          glitchFired = true;
+          if (scanBeam) { scanBeam.classList.add('glitching'); setTimeout(() => scanBeam && scanBeam.classList.remove('glitching'), 200); }
+        }
+        if (this.offsetY >= scanRect.height && !flashFired) {
+          flashFired = true;
+          if (scanBeam) { scanBeam.classList.add('flashing'); setTimeout(() => scanBeam && scanBeam.classList.remove('flashing'), 130); }
+          triggerScannerFlash();
+          setTimeout(() => { scanGoingUp = false; }, 280);
+        }
+      } else {
+        this.offsetY -= speed * dt;
+        this._pos(scanRect.height - this.offsetY);
+        if (this.offsetY <= 0) {
+          this.offsetY = 0; scanActive = false;
+          if (this.raf) cancelAnimationFrame(this.raf);
+          setTimeout(() => {
+            /* Grid was already rebuilt inside triggerScannerFlash at flash peak */
+            setTimeout(() => { glitchFired = false; flashFired = false; scanGoingUp = true; this.offsetY = 0; this.lastT = null; scanActive = true; this.raf = requestAnimationFrame(t => this.tick(t)); }, 180);
+          }, 250);
+          return;
+        }
+      }
+      this.raf = requestAnimationFrame(t => this.tick(t));
+    },
   };
-  cluster.appendChild(backBtn);
 
-  const sndBtn=document.createElement('button');
-  sndBtn.textContent='Sound On';
-  sndBtn.onclick=()=>{
-    if(vid.muted){vid.muted=false;sndBtn.textContent='Sound On'}
-    else{vid.muted=true;sndBtn.textContent='Sound Off'}
-  };
-  cluster.appendChild(sndBtn);
+  window.addEventListener('resize', () => { updateScanBounds(); buildGrid(); setTimeout(updateHeaderCenter, 50); });
 
-  det.querySelectorAll('.det-back-btn, #det-sound').forEach(el=>el.remove());
-
-  det.scrollIntoView({behavior:'smooth'});
-}
-
-function drawDetBgTexture(cv,cmdText){
-  if(!cv||!cmdText)return;
-  const W=cv.parentElement?.offsetWidth||window.innerWidth;
-  const H=cv.parentElement?.offsetHeight||window.innerHeight;
-  const dpr=devicePixelRatio||1;
-  cv.width=W*dpr;cv.height=H*dpr;
-  cv.style.width=W+'px';cv.style.height=H+'px';
-  cv.style.position='absolute';cv.style.inset='0';cv.style.zIndex='0';cv.style.pointerEvents='none';
-  const ctx=cv.getContext('2d');
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.clearRect(0,0,W,H);
-  ctx.font=`500 14px 'Monument','Helvetica Neue',Arial,sans-serif`;
-  ctx.fillStyle='rgba(0,0,0,.025)';
-  ctx.textBaseline='top';
-  const unit=cmdText+'  ';
-  const uw=ctx.measureText(unit).width;
-  const rowH=22;
-  for(let row=-2;row<Math.ceil(H/rowH)+2;row++){
-    const yBase=row*rowH;
-    const xOffset=-(row%Math.ceil(W/uw))*uw*.5;
-    const reps=Math.ceil(W/uw)+4;
-    for(let ri=0;ri<reps;ri++){
-      ctx.fillText(unit,xOffset+ri*uw,yBase);
-    }
+  /* ── SCROLL ISOLATION ── */
+  function wheelDelta(e) {
+    if (e.deltaMode === 1) return e.deltaY * 16;
+    if (e.deltaMode === 2) return e.deltaY * 400;
+    return e.deltaY;
   }
-}
+  if (archiveContent) {
+    archiveContent.addEventListener('wheel', e => {
+      e.stopPropagation(); e.preventDefault();
+      archiveContent.scrollTop += wheelDelta(e);
+    }, { passive: false });
+  }
 
-function loop(){
-  try{
-    T+=.016;FC++;
-    if(FC%2===0){
-      cats.forEach(c=>{
-        const cv=$('worm-'+c);if(!cv?.parentElement)return;
-        const rb=cv.getBoundingClientRect();
-        if(rb.bottom>0&&rb.top<window.innerHeight){
-          if(c==='Align')renderAlign(cv);
-          else if(c==='Input')renderInput(cv);
-          else if(c==='Select')renderSelect(cv);
-          else if(c==='Loop')renderLoop(cv);
-          else if(c==='Control')renderControl(cv);
-          else if(c==='Edge')renderEdge(cv);
-        }
+  /* ── LANDING / COMPLIANCE SEQUENCE ── */
+  let locked = false;
+
+  /* YES = PRINT, NO = DON'T PRINT */
+  function runCompliance(c) {
+    if (locked) return;
+    locked = true;
+
+    const clickedEl = c === 'yes' ? zoneYesEl : zoneNoEl;
+    if (clickedEl) {
+      clickedEl.classList.add('scanning');
+      clickedEl.addEventListener('animationend', () => clickedEl.classList.remove('scanning'), { once: true });
+    }
+
+    if (limeOverlay) {
+      limeOverlay.classList.remove('hover-active');
+      limeOverlay.style.background = 'rgba(187,255,0,0.15)';
+      setTimeout(() => { if (limeOverlay) limeOverlay.style.background = ''; }, 400);
+    }
+    /* No full-screen flash on click — button handles its own scan animation */
+
+    setTimeout(() => {
+      hideLandingButtons();
+      unlockLandingScroll();
+
+      if (c === 'yes') {
+        /* PRINT flow: show video → instruction screen → collection */
+        showSection(sectionPrinting, true);
+        startVideo();
+      } else {
+        /* DON'T PRINT: go directly to collection, no video, no PDF */
+        openCollection(false);
+      }
+    }, 380);
+  }
+
+  function startVideo() {
+    if (!printingVideo) { showInstructionScreen(); return; }
+    let done = false, pdfSent = false;
+    const TRIM = 25;   /* 5 more seconds cut from end */
+
+    function finish() {
+      if (done) return; done = true;
+      hideSection(sectionPrinting);
+      showInstructionScreen();
+    }
+
+    /* PDF downloads 6 seconds after video starts */
+    if (pdfLink && !pdfSent) {
+      setTimeout(() => { pdfSent = true; pdfLink.click(); }, 11000);
+    }
+
+    printingVideo.addEventListener('loadedmetadata', () => {
+      const dur = printingVideo.duration;
+      if (!isFinite(dur) || dur <= 0) return;
+      const playFor = Math.max(2000, (dur - TRIM) * 1000);
+      setTimeout(finish, playFor);
+    }, { once: true });
+
+    const fb = setTimeout(finish, 30000);
+    printingVideo.addEventListener('ended', () => { clearTimeout(fb); finish(); }, { once: true });
+    printingVideo.addEventListener('error', () => { clearTimeout(fb); finish(); }, { once: true });
+
+    /* Try to play with sound. Browser may block unmuted autoplay.
+       If blocked: mute, play silently, show SOUND ON button for user to click. */
+    printingVideo.muted = false;
+    const p = printingVideo.play();
+    if (p) {
+      p.catch(() => {
+        /* Autoplay blocked — fall back to muted, let user click SOUND ON */
+        printingVideo.muted = true;
+        printingVideo.play().catch(() => {});
       });
     }
-    renderMag();checkVideos();
-  }catch(e){console.warn('loop:',e)}
-  requestAnimationFrame(loop);
-}
 
-function isOverLime(){
-  if(MX<0||MY<0) return false;
-  const mag = $('mag');
-  if(!mag) return false;
-  const prevDisplay = mag.style.display;
-  mag.style.display = 'none';
-  let el = null;
-  try{
-    el = document.elementFromPoint(MX, MY);
-  }catch(_){}
-  mag.style.display = prevDisplay;
-  if(!el) return false;
-
-  let cur = el;
-  for(let i=0;i<6 && cur;i++){
-    if(cur.id === 'bar') return true;
-    try{
-      const bg = getComputedStyle(cur).backgroundColor;
-      const m = bg && bg.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if(m){
-        const rr = parseInt(m[1]), gg = parseInt(m[2]), bb = parseInt(m[3]);
-        if(rr>200 && gg>240 && bb<60){
-          const am = bg.match(/rgba?\(\d+,\s*\d+,\s*\d+,\s*([\d.]+)/);
-          const a = am ? parseFloat(am[1]) : 1;
-          if(a > 0.3) return true;
-        }
-      }
-    }catch(_){}
-    cur = cur.parentElement;
-  }
-  return false;
-}
-
-let magOverLime = false;
-function updateMagColor(){
-  const nowOverLime = isOverLime();
-  if(nowOverLime !== magOverLime){
-    magOverLime = nowOverLime;
-    const mag = $('mag');
-    if(mag){
-      mag.style.borderColor = magOverLime ? CURSOR_PINK : CURSOR_LIME;
+    if (soundToggle) {
+      /* Update label to reflect actual state after autoplay attempt */
+      setTimeout(() => {
+        soundToggle.textContent = printingVideo.muted ? 'SOUND ON' : 'SOUND OFF';
+        soundToggle.classList.toggle('active', !printingVideo.muted);
+      }, 300);
+      soundToggle.addEventListener('click', () => {
+        printingVideo.muted = !printingVideo.muted;
+        soundToggle.textContent = printingVideo.muted ? 'SOUND ON' : 'SOUND OFF';
+        soundToggle.classList.toggle('active', !printingVideo.muted);
+      });
     }
   }
-}
 
-function renderMag(){
-  const mag=$('mag');if(!mag)return;
-  if(MX<0){mag.style.left='-200px';return}
-  magX+=(MX-magX)*.22;magY+=(MY-magY)*.22;
-  mag.style.left=(magX-21)+'px';mag.style.top=(magY-21)+'px';
-  if(FC%6===0) updateMagColor();
-}
+  function showInstructionScreen() {
+    showSection(sectionInstruction, true);
+
+    /* Entry flash — soft, delayed */
+    if (scannerFlash) {
+      setTimeout(() => {
+        scannerFlash.classList.add('active-soft');
+        setTimeout(() => scannerFlash.classList.remove('active-soft'), 1400);
+      }, 200);
+    }
+
+    /* ── INSTRUCTION SCANNER — RAF driven, no layout thrash ── */
+    const instrScanBar = document.getElementById('instr-scan-bar');
+    let instrScanActive = true;
+    let instrGoingUp    = true;
+    let instrOffset     = 0;
+    let instrLastT      = null;
+    let instrFlashFired = false;
+    let instrRaf        = null;
+    /* Cache section height ONCE — never read it inside the tick */
+    let instrH = sectionInstruction.offsetHeight || window.innerHeight;
+
+    const INSTR_UP   = 23;
+    const INSTR_DOWN = 180;
+
+    function instrTick(ts) {
+      if (!instrScanActive) return;
+      if (instrLastT === null) instrLastT = ts;
+      const dt = Math.min((ts - instrLastT) / 1000, 0.05);
+      instrLastT = ts;
+
+      if (instrGoingUp) {
+        instrOffset += INSTR_UP * dt;
+        /* Clamp and write position once — no offsetHeight read */
+        instrScanBar.style.top = Math.max(0, instrH - instrOffset) + 'px';
+
+        if (instrOffset >= instrH && !instrFlashFired) {
+          instrFlashFired = true;
+          if (scannerFlash) {
+            scannerFlash.classList.add('active-soft');
+            setTimeout(() => scannerFlash.classList.remove('active-soft'), 1400);
+          }
+          setTimeout(() => { instrGoingUp = false; instrLastT = null; }, 200);
+        }
+      } else {
+        instrOffset -= INSTR_DOWN * dt;
+        instrScanBar.style.top = Math.max(0, instrH - instrOffset) + 'px';
+        if (instrOffset <= 0) {
+          instrOffset = 0;
+          instrGoingUp = true;
+          instrFlashFired = false;
+          instrLastT = null;
+        }
+      }
+      instrRaf = requestAnimationFrame(instrTick);
+    }
+
+    if (instrScanBar) instrRaf = requestAnimationFrame(instrTick);
+
+    /* Stop scanner when collection opens */
+    sectionInstruction.addEventListener('click', () => {
+      instrScanActive = false;
+      if (instrRaf) cancelAnimationFrame(instrRaf);
+      hideSection(sectionInstruction);
+      openCollection(true);
+    }, { once: true });
+
+    /* ── CURSOR-FOLLOW TEXT — RAF smoothed, no raw DOM write on mousemove ── */
+    const enterBtn = document.getElementById('enter-archive-btn');
+    if (enterBtn) {
+      enterBtn.style.opacity = '0';
+
+      let cursorX = window.innerWidth / 2;   /* start center */
+      let cursorY = window.innerHeight * 0.7;
+      let btnX    = cursorX;
+      let btnY    = cursorY;
+      let cursorRaf = null;
+      let cursorActive = true;
+
+      /* Store raw mouse pos — NO DOM writes here */
+      sectionInstruction.addEventListener('mousemove', e => {
+        cursorX = e.clientX + 12;
+        cursorY = e.clientY + 16;
+        if (enterBtn.style.opacity === '0') enterBtn.style.opacity = '1';
+      });
+
+      /* RAF loop: lerp toward cursor, write transform once per frame */
+      function cursorTick() {
+        if (!cursorActive) return;
+        /* Lerp factor: 0.18 = smooth follow, not instant */
+        btnX += (cursorX - btnX) * 0.18;
+        btnY += (cursorY - btnY) * 0.18;
+        enterBtn.style.left = Math.round(btnX) + 'px';
+        enterBtn.style.top  = Math.round(btnY) + 'px';
+        enterBtn.style.transform = 'none';
+        cursorRaf = requestAnimationFrame(cursorTick);
+      }
+      cursorRaf = requestAnimationFrame(cursorTick);
+
+      /* Stop cursor follow when collection opens */
+      sectionInstruction.addEventListener('click', () => {
+        cursorActive = false;
+        if (cursorRaf) cancelAnimationFrame(cursorRaf);
+      }, { once: true });
+    }
+  }
+
+  function openCollection(withPrint) {
+    showSection(sectionCollection, false);
+    show(fixedHeader);
+    document.body.classList.add('collection-active');
+
+    if (!withPrint) {
+      document.body.classList.add('no-comply');
+      if (btnComplyOff) btnComplyOff.classList.add('active');
+      if (btnComplyOn)  btnComplyOn.classList.remove('active');
+    } else {
+      if (btnComplyOn) btnComplyOn.classList.add('active');
+    }
+
+    buildGrid();
+    if (archiveContent) archiveContent.scrollTop = 0;
+    setTimeout(updateHeaderCenter, 50);
+    /* Show ? help widget */
+    const hw = document.getElementById('help-widget');
+    if (hw) hw.classList.add('visible');
+    setTimeout(() => scanner.start(), 400);
+  }
+
+  if (zoneYesEl) {
+    zoneYesEl.addEventListener('click',   () => runCompliance('yes'));
+    zoneYesEl.addEventListener('keydown', e => { if (e.key==='Enter'||e.key===' ') runCompliance('yes'); });
+  }
+  if (zoneNoEl) {
+    zoneNoEl.addEventListener('click',   () => runCompliance('no'));
+    zoneNoEl.addEventListener('keydown', e => { if (e.key==='Enter'||e.key===' ') runCompliance('no'); });
+  }
+
+  /* ── REVEAL CODE MAP ── */
+  const REVEAL_CODE_MAP = {
+    "ALIGN01 PAGE03":  1, "ALIGN02 PAGE07":  2, "ALIGN03 PAGE03":  3,
+    "ALIGN04 PAGE15":  4, "ALIGN05 PAGE19":  5, "ALIGN06 PAGE23":  6,
+    "ALIGN07 PAGE27":  7, "ALIGN08 PAGE31":  8,
+    "FIX01 PAGE03":    9, "FIX02 PAGE07":   10, "FIX03 PAGE11":   11,
+    "FIX04 PAGE15":   11, "FIX05 PAGE19":   12, "FIX06 PAGE23":   12,
+    "FIX07 PAGE27":   13, "FIX08 PAGE31":   14, "FIX09 PAGE35":   15,
+    "FIX10 PAGE39":   16, "FIX11 PAGE43":   17, "FIX12 PAGE47":   18,
+    "FIX13 PAGE51":   19, "FIX14 PAGE55":   20, "FIX15 PAGE59":   21,
+    "FIX16 PAGE63":   22,
+    "TEST01 PAGE03":  23, "TEST02 PAGE07":  24, "TEST03 PAGE11":  25,
+    "TEST04 PAGE15":  26, "TEST05 PAGE19":  27, "TEST06 PAGE23":  28,
+    "TEST07 PAGE27":  29, "TEST08 PAGE31":  30, "TEST09 PAGE35":  31,
+    "TEST10 PAGE39":  32, "TEST11 PAGE43":  33,
+    "READ01 PAGE03":  34, "READ02 PAGE07":  35, "READ03 PAGE11":  36,
+    "READ04 PAGE15":  37, "READ05 PAGE19":  38,
+    "COMMAND01":      39, "COMMAND02":      40, "COMMAND03":      41,
+    "COMMAND04":      42, "COMMAND05":      43, "COMMAND06":      44,
+    "COMMAND07":      45, "COMMAND08":      46, "COMMAND09":      47,
+    "COMMAND10":      48, "COMMAND11":      49, "COMMAND12":      50,
+    "COMMAND13":      51, "COMMAND14":      52, "COMMAND15":      53,
+    "COMMAND16":      54, "COMMAND17":      55, "COMMAND18":      56,
+    "COMMAND19":      57,
+  };
+
+  function normalizeCode(raw) {
+    /* Uppercase, collapse internal spaces, trim */
+    return raw.toUpperCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function resolveCode(raw) {
+    const norm = normalizeCode(raw);
+    /* 1. Try exact code match first */
+    if (REVEAL_CODE_MAP[norm] !== undefined) return REVEAL_CODE_MAP[norm];
+    /* 2. Fallback: plain number 1-61 */
+    const n = parseInt(norm, 10);
+    if (!isNaN(n) && n >= 1 && n <= 61) return n;
+    /* 3. Fallback: extract last number from string */
+    const nums = norm.match(/\d+/g);
+    if (nums) {
+      const last = parseInt(nums[nums.length - 1], 10);
+      if (last >= 1 && last <= 61) return last;
+    }
+    return null;
+  }
+
+  /* ── SEARCH ── */
+  function clearSearchMatch() {
+    searchMatchEls.forEach(el => el.classList.remove('search-match'));
+    searchMatchEls = []; persistentSearchSrc = null;
+    if (searchCount) searchCount.textContent = '';
+  }
+
+  function applyMatch(srcTarget) {
+    searchedSrcs.add(srcTarget - 1);  /* store 0-based for buildGrid restoration */
+    persistentSearchSrc = srcTarget;
+    const matches = Array.from(archiveGrid.querySelectorAll('.grid-item'))
+      .filter(el => parseInt(el.dataset.src, 10) === srcTarget - 1);
+    if (!matches.length) { return; }  /* silent on no match */
+    matches.forEach(el => {
+      el.classList.add('search-match');
+      searchMatchEls.push(el);
+      el.dataset.searched = '1';
+    });
+    if (archiveContent && matches[0]) {
+      const matchRect = matches[0].getBoundingClientRect();
+      const cRect = archiveContent.getBoundingClientRect();
+      const target = archiveContent.scrollTop + (matchRect.top - cRect.top) - (cRect.height/2) + (matches[0].offsetHeight/2);
+      archiveContent.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    }
+    /* searchCount hidden via CSS */
+  }
+
+  /* Auto-uppercase input as user types */
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      /* Auto-uppercase */
+      const pos = searchInput.selectionStart;
+      searchInput.value = searchInput.value.toUpperCase();
+      try { searchInput.setSelectionRange(pos, pos); } catch(e) {}
+
+      clearSearchMatch();
+      const raw = searchInput.value;
+      if (!raw.trim()) return;
+      const imageNum = resolveCode(raw);
+      if (imageNum === null) return;  /* no match, silent */
+      applyMatch(imageNum);
+    });
+  }
+
+})();
