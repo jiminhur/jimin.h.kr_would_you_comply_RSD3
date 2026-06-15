@@ -8,7 +8,7 @@
 </head>
 <body>
 
-  <!-- FIXED OVERLAYS -->
+  <!-- ═══ FIXED SCANNER OVERLAYS ═══ -->
   <div id="scanner-flash" aria-hidden="true"></div>
   <div id="scan-beam" aria-hidden="true">
     <div id="scan-beam-line"></div>
@@ -16,24 +16,22 @@
   </div>
   <div id="scanner-h-beam" aria-hidden="true"></div>
 
-  <!-- HEADER (hidden until collection opens) -->
+  <!-- ═══ COLLECTION HEADER (hidden until collection opens) ═══ -->
   <header id="fixed-header" class="hidden">
-    <!-- LEFT: title only -->
     <div id="header-left">WHAT WE ALREADY FOLLOW</div>
-    <!-- RIGHT: barcode above input, all right-aligned -->
     <div id="header-center">
       <img id="barcode-img" src="barcode.png" alt="barcode" />
       <input type="text" id="search-input"
-             placeholder="ENTER THE CODE"
-             autocomplete="off" spellcheck="false"
-             inputmode="numeric" />
+             placeholder="ENTER THE CODE HERE"
+             autocomplete="off" spellcheck="false" />
       <span id="search-count"></span>
     </div>
   </header>
 
+  <!-- ═══ PAGE SECTIONS (all position:fixed layers) ═══ -->
   <div id="page-wrap">
 
-    <!-- 1. COLLECTION PAGE -->
+    <!-- LAYER 70: COLLECTION PAGE -->
     <section id="section-collection">
       <div id="main-archive">
         <main id="archive-content">
@@ -43,21 +41,23 @@
       </div>
     </section>
 
-    <!-- 2. INSTRUCTION SCREEN (shown after printing video) -->
+    <!-- LAYER 65: INSTRUCTION SCREEN (after printing video) -->
     <section id="section-instruction">
       <div id="instr-scan-bar">
         <div id="instr-scan-core"></div>
         <div id="instr-scan-glow-el"></div>
       </div>
       <div id="instr-content">
-        <p class="instr-line"><span class="instr-num">01</span> BROWSE THE PUBLICATION</p>
-        <p class="instr-line"><span class="instr-num">02</span> REVEAL THE ASSIGNED NUMBER</p>
-        <p class="instr-line"><span class="instr-num">03</span> TYPE THE NUMBER</p>
-        <p id="enter-archive-btn">IF YOU ARE FINISHED, CLICK ANYWHERE!</p>
+        <p class="instr-line" data-step="1"><span class="instr-num">01</span> PRINT THE DOWNLOADED FILE</p>
+        <p class="instr-line" data-step="2"><span class="instr-num">02</span> STAPLE THE LOWER-LEFT CORNER OF THE PRINT</p>
+        <p class="instr-line" data-step="3"><span class="instr-num">03</span> BROWSE THE PUBLICATION</p>
+        <p class="instr-line" data-step="4"><span class="instr-num">04</span> FIND WHAT INTERESTS YOU</p>
+        <p class="instr-line" data-step="5"><span class="instr-num">05</span> FIND THE CODE AND ENTER IT ON THE WEBSITE</p>
+        <p id="enter-archive-btn" style="opacity:0;pointer-events:none;">IF YOU ARE FINISHED, CLICK ANYWHERE!</p>
       </div>
     </section>
 
-    <!-- 3. PRINTING VIDEO -->
+    <!-- LAYER 60: PRINTING VIDEO -->
     <section id="section-printing">
       <div id="print-scan-bar">
         <div id="print-scan-core"></div>
@@ -67,31 +67,45 @@
         <source src="printing_1.mp4" type="video/mp4" />
       </video>
       <div id="printing-lines"></div>
-      <button id="sound-toggle" aria-label="Toggle sound">SOUND</button>
+      <button id="sound-toggle">SOUND ON</button>
     </section>
 
-    <!-- 4. LANDING PAGE (base layer) -->
+    <!-- LAYER 10: LANDING (always visible base, users start here) -->
     <section id="section-landing">
       <img id="landing-img" src="website_introduction_5.png" alt="WOULD YOU COMPLY?" />
     </section>
 
   </div><!-- /page-wrap -->
 
-  <!-- PDF download link -->
-  <a id="pdf-link" href="haha_you_just_complied.pdf" download="haha_you_just_complied.pdf"
+  <!-- PDF download (hidden) -->
+  <a id="pdf-link" href="haha_you_just_complied.pdf"
+     download="haha_you_just_complied.pdf"
      style="display:none" aria-hidden="true"></a>
 
-  <!-- LANDING OVERLAYS: fixed over viewport -->
+  <!-- ═══ LANDING OVERLAYS (z-index 790-800, always on top during landing) ═══ -->
+  <!-- Lime tint over entire screen on hover -->
   <div id="landing-lime-overlay" aria-hidden="true"></div>
-  <img id="zone-yes" src="landing_yes.jpg" alt="YES" role="button" tabindex="0" />
-  <img id="zone-no"  src="landing_no.jpg"  alt="NO"  role="button" tabindex="0" />
 
-  <!-- HELP button: fixed bottom-right -->
+  <!-- YES floating image button -->
+  <img id="zone-yes"
+       src="landing_yes.jpg"
+       alt="YES — PRINT"
+       role="button" tabindex="0" />
+
+  <!-- NO floating image button -->
+  <img id="zone-no"
+       src="landing_no.jpg"
+       alt="NO — DON'T PRINT"
+       role="button" tabindex="0" />
+
+  <!-- ═══ HELP WIDGET (shown when collection opens) ═══ -->
   <div id="help-widget">
     <div id="help-panel" hidden>
-      <span class="h-instr">01 BROWSE THE PUBLICATION</span>
-      <span class="h-instr">02 REVEAL THE ASSIGNED CODE</span>
-      <span class="h-instr">03 TYPE THE CODE</span>
+      <span class="h-instr">01 PRINT THE DOWNLOADED FILE</span>
+      <span class="h-instr">02 STAPLE THE LOWER-LEFT CORNER OF THE PRINT</span>
+      <span class="h-instr">03 BROWSE THE PUBLICATION</span>
+      <span class="h-instr">04 FIND WHAT INTERESTS YOU</span>
+      <span class="h-instr">05 FIND THE CODE AND ENTER IT ON THE WEBSITE</span>
     </div>
     <button id="help-btn" aria-label="Help">?</button>
   </div>
