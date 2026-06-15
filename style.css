@@ -118,10 +118,9 @@ body::-webkit-scrollbar { display: none; }
 }
 #instr-scan-bar {
   position: absolute; left: 0; right: 0; z-index: 5;
-  /* NO CSS animation — JS drives this with same logic as collection scanner */
-  top: 100%;  /* initial: off-screen bottom */
+  top: 100%;  /* initial position — JS drives via style.top */
+  will-change: top;   /* GPU layer — no layout thrash */
 }
-/* instrBeam keyframes removed — JS scanner drives the bar */
 #instr-scan-core {
   position: absolute; left: 0; right: 0; height: 2px; top: 0;
   background: var(--lime);
@@ -165,7 +164,8 @@ body::-webkit-scrollbar { display: none; }
   /* No animation — stable, just follows cursor */
   user-select: none; z-index: 980;
   pointer-events: none;
-  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  top: 50%; left: 50%; transform: none;
+  will-change: left, top;   /* GPU layer — smooth cursor follow */
 }
 
 /* ── PRINTING VIDEO ── */
@@ -251,15 +251,18 @@ body::-webkit-scrollbar { display: none; }
 #fixed-header {
   position: fixed; top: 0; left: 0; right: 0; z-index: 900;
   height: var(--header-h); background: var(--bg);
-  display: flex; align-items: flex-end;   /* shared baseline */
-  padding: 0 0 10px 0;
+  display: flex; align-items: flex-start;  /* anchor to top — elements sit higher */
+  padding: 10px 0 0 0;                     /* 10px from top edge */
   overflow: visible;
 }
-/* Barcode inside #header-center, stacks above input */
+/* Barcode: blended into background, matches input width */
 #barcode-img {
   display: block;
-  height: 18px; width: auto; max-width: 200px;
-  margin-bottom: 3px;
+  width: 140px;     /* slightly smaller than 150px */
+  height: auto;
+  margin-bottom: 4px;
+  opacity: 0.85;
+  mix-blend-mode: multiply;
 }
 
 /* Header columns */
@@ -267,17 +270,16 @@ body::-webkit-scrollbar { display: none; }
   font-family: var(--font); font-size: 14px; line-height: 1;
   letter-spacing: 0.04em; color: var(--black); white-space: nowrap;
   flex-shrink: 0; padding-left: var(--margin);
-  padding-bottom: 2px;  /* matches input padding-bottom for baseline alignment */
+  /* No padding-bottom — top of text aligns with top of barcode via flex-start */
 }
-/* header-center: column flex with barcode on top, input below.
-   Right-edge aligned to collection grid via JS (updateHeaderCenter). */
+/* header-center: barcode on top, input below, top-aligned */
 #header-center {
   flex-shrink: 0; display: flex; flex-direction: column;
   align-items: flex-end;    /* right-align barcode + input */
-  justify-content: flex-end;
+  justify-content: flex-start;  /* barcode at top — aligns with title top edge */
   gap: 0;
-  /* margin-left set by JS to align right edge with grid right edge */
   overflow: visible;
+  padding-bottom: 0;
 }
 /* #barcode-img is now inside #header-barcode-row — styled there */
 /* Input: no underline, clean typed-text feel */
@@ -286,7 +288,7 @@ body::-webkit-scrollbar { display: none; }
   letter-spacing: 0.04em;
   border: none;       /* no underline */
   background: transparent; color: var(--black);
-  outline: none; width: 200px; padding: 2px 0;
+  outline: none; width: 140px; padding: 2px 0;  /* matches barcode width */
   text-align: right;          /* right-align typed code */
   -webkit-appearance: none; appearance: none;
   caret-color: var(--black);
