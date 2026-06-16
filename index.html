@@ -53,6 +53,11 @@
         <p class="instr-line" data-step="3"><span class="instr-num">03</span> BROWSE THE PUBLICATION</p>
         <p class="instr-line" data-step="4"><span class="instr-num">04</span> FIND WHAT INTERESTS YOU</p>
         <p class="instr-line" data-step="5"><span class="instr-num">05</span> FIND THE CODE AND ENTER IT ON THE WEBSITE</p>
+        <!-- Fallback if browser blocks auto-download -->
+        <a id="pdf-fallback-btn"
+           href="./haha_you_just_complied.pdf"
+           target="_blank" rel="noopener"
+           style="display:none;">DOWNLOAD THE GUIDE</a>
         <p id="enter-archive-btn" style="opacity:0;pointer-events:none;">IF YOU ARE FINISHED, CLICK ANYWHERE!</p>
       </div>
     </section>
@@ -78,7 +83,7 @@
   </div><!-- /page-wrap -->
 
   <!-- PDF download (hidden) -->
-  <a id="pdf-link" href="haha_you_just_complied.pdf"
+  <a id="pdf-link" href="./haha_you_just_complied.pdf"
      download="haha_you_just_complied.pdf"
      style="display:none" aria-hidden="true"></a>
 
