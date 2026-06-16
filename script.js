@@ -533,8 +533,11 @@
 
     function finish() {
       if (done) return; done = true;
-      /* PDF download — GitHub Pages safe relative path */
+      /* Attempt automatic PDF download (may be blocked if not from direct user gesture) */
       downloadPDF();
+      /* Show fallback button immediately — user can click if auto-download was blocked */
+      const fallback = document.getElementById('pdf-fallback-btn');
+      if (fallback) fallback.style.display = 'block';
       hideSection(sectionPrinting);
       showInstructionScreen();
     }
@@ -748,6 +751,9 @@
   }
 
   function openCollection(withPrint) {
+    /* Hide PDF fallback button when entering collection */
+    const fallback = document.getElementById('pdf-fallback-btn');
+    if (fallback) fallback.style.display = 'none';
     showSection(sectionCollection, false);
     show(fixedHeader);
     document.body.classList.add('collection-active');
