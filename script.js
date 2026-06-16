@@ -169,7 +169,20 @@
     }
   }
 
-  /* ── HELP PANEL TOGGLE ── */
+  /* ── PDF DOWNLOAD — GitHub Pages safe ── */
+  function downloadPDF() {
+    const pdfPath = './haha_you_just_complied.pdf';
+    /* Primary: programmatic anchor click (works on most hosts) */
+    const link = document.createElement('a');
+    link.href     = pdfPath;
+    link.download = 'haha_you_just_complied.pdf';
+    link.rel      = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    /* Fallback: open in new tab if download attr silently fails (GitHub Pages) */
+    setTimeout(() => { window.open(pdfPath, '_blank'); }, 500);
+  }
   const helpBtn   = document.getElementById('help-btn');
   const helpPanel = document.getElementById('help-panel');
   if (helpBtn && helpPanel) {
@@ -520,12 +533,8 @@
 
     function finish() {
       if (done) return; done = true;
-      /* PDF downloads exactly when video ends, before instruction screen */
-      if (pdfLink) {
-        pdfLink.href     = 'haha_you_just_complied.pdf';
-        pdfLink.download = 'haha_you_just_complied.pdf';
-        pdfLink.click();
-      }
+      /* PDF download — GitHub Pages safe relative path */
+      downloadPDF();
       hideSection(sectionPrinting);
       showInstructionScreen();
     }
