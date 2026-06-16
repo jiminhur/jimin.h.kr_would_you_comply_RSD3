@@ -149,6 +149,21 @@ body::-webkit-scrollbar { display: none; }
   transition: color 0.8s ease;
 }
 .instr-line.lit { color: var(--lime); }
+/* Fallback PDF download button */
+#pdf-fallback-btn {
+  display: none;    /* shown by JS when video ends */
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--lime);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-top: 28px;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+#pdf-fallback-btn:hover { opacity: 1; }
+
 /* lit-flash: brief bright lime burst when line activates */
 .instr-line.lit-flash {
   color: #fff;
